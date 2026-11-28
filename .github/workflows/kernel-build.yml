@@ -23,7 +23,7 @@ jobs:
           for attempt in 1 2 3; do
             if sudo timeout 300 apt-get update -q &&
                sudo timeout 300 apt-get install -y -q build-essential git curl clang lld python3 perl xz-utils \
-                   flex bison m4 autoconf automake gawk clang-20 lld-20 llvm-20; then
+                   flex bison m4 autoconf automake gawk clang-20 lld-20 llvm-20 uuid-dev; then
               exit 0
             fi
             sleep $((attempt * 30))
