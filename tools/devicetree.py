@@ -330,7 +330,10 @@ def from_dts(text, panel=None):
             platform['ufs'] = reg_named(node, 'std') or first_reg(node)
         if node.name == 'psci' and strings(node.props.get('method')):
             platform['psci'] = strings(node.props['method'])[0]
-        if reg_named(node, 'dsi_ctrl') and node.props.get('cell-index', '<0>').strip() in ('<0>', '<0x00>', '<0x0>'):
+        if reg_named(node, 'dsi_ctrl') and 'dsi0' not in soc.get('display', {}) and \
+                node.props.get('cell-index', '<0>').strip() in ('<0>', '<0x00>', '<0x0>'):
+            # (the first that says it is controller 0, or the first at all where the tree numbers none:
+            # the second DSI node would otherwise overwrite the first, as it did for the msm8996 trees)
             soc.setdefault('display', {})['dsi0'] = reg_named(node, 'dsi_ctrl')
         if reg_named(node, 'mdp_intf_base') and node.props.get('cell-index', '<0>').strip() in ('<0>', '<0x00>', '<0x0>'):
             soc.setdefault('display', {})['intf1'] = reg_named(node, 'mdp_intf_base')
@@ -609,6 +612,11 @@ def from_dts(text, panel=None):
             if capacities and capacity == min(capacities) and min(capacities) < max(capacities):
                 small |= 1 << (number >> shift)
         platform.update(cores=len(cpus), core_shift=shift)
+        numbers = [number for number, _, _ in cpus]
+        if len({number >> shift for number in numbers}) != len(numbers):
+            # two cores map to one core number (an MSM8996's 0x000, 0x001, 0x100, 0x101): the loader
+            # enumerates them from an explicit list, and small_cores names them by their place in it
+            platform['core_mpidrs'] = numbers
         if small:
             platform['small_cores'] = small
     if platform:

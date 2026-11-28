@@ -197,6 +197,10 @@
 		uart = <0x09000000>;            // optional: a PL011 for the kernel's serial console (the emulator has one)
 		cores = <8>;                    // the cpu@ nodes
 		core-shift = <8>;               // where the core's number is in its reg: 8 for 0x000, 0x100 ..., 0 for 0, 1 ...
+		core-mpidrs = <0x0 0x1 0x100 0x101>; // each core's MPIDR when the cores are not 0, 1, ... by core-shift
+		                                // (an MSM8996's two clusters of two, cpu@0 cpu@1 cpu@100 cpu@101): the loader
+		                                // enumerates them from this list, and small-cores then names them by their
+		                                // place in it. Left out: numbered by core-shift
 		small-cores = <0x0f>;           // optional: a bit for each core of the lowest capacity-dmips-mhz
 		psci = "smc";                   // the psci node's method: "smc" or "hvc"
 		timeout-scale = <20>;           // optional: how many times longer the kernel waits for a lock; for emulators

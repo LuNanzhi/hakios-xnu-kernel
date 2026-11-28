@@ -86,7 +86,8 @@ SOC_SCHEMA = {
     'platform': {'io_base': (U64, False), 'io_size': (U64, False), 'gic_dist': (U64, True), 'gic_redist': (U64, True),
                  'gic_redist_size': (U64, False), 'gic_redist_stride': (U64, False), 'uart': (U64, False),
                  'ufs': (U64, False),
-                 'cores': (int, True), 'core_shift': (int, True), 'small_cores': (int, False),
+                 'cores': (int, True), 'core_shift': (int, True), 'core_mpidrs': ([int], False),
+                 'small_cores': (int, False),
                  'psci': (('smc', 'hvc'), True), 'timeout_scale': (int, False)},
     'clocks': {'gcc': (int, True), 'gcc_disp_ahb_cbcr': (int, False), 'dispcc': (int, False),
                'dispcc_mdss_gdscr': (int, False), 'dispcc_mdss_ahb_cbcr': (int, False),
@@ -1248,6 +1249,11 @@ def platforms_text(socs, boards):
             fields.append(f'.own = {{ .type = {c_guid(own["type_guid"])}, .unique = {c_guid(own["unique_guid"])},\n'
                           f'\t\t.first_lba = {own["first_lba"]}ULL, .last_lba = {own["last_lba"]}ULL, '
                           f'.write_first = {own["write_first"]}ULL }}')
+        core_mpidrs = platform.get('core_mpidrs')
+        if core_mpidrs:
+            fields.append(f'.core_mpidrs = {symbol}_cores,')
+            out += ['/* each core\'s MPIDR: the cores are not 0, 1, ... by core_shift (an MSM8996\'s two clusters) */',
+                    f'static const uint64_t {symbol}_cores[] = {{ {", ".join(f"{v:#x}" for v in core_mpidrs)} }};', '']
         out += [f'/* {board["description"]} ({board["soc"]}) */',
                 f'static const struct platform {symbol} = {{']
         out += [f'\t{field},' for field in fields]

@@ -563,13 +563,12 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 	int cpu_count = 1, boot_core = (int)(kernel_mpidr >> plat->core_shift);
 
 	if (more_cores) {
-		for (int distance = 1; distance < plat->cores; distance++) {
-			for (int side = 0; side < 2; side++) {
-				int core = side == 0 ? boot_core + distance : boot_core - distance;
-				uint64_t mpidr = (uint64_t)core << plat->core_shift;
+		if (plat->core_mpidrs != NULL) {
+			for (int i = 0; i < plat->cores; i++) {
+				uint64_t mpidr = plat->core_mpidrs[i];
 				int64_t state;
 
-				if (core < 0 || core >= plat->cores || mpidr == this_mpidr) {
+				if (mpidr == this_mpidr) {
 					continue;
 				}
 				state = psci_call(PSCI_AFFINITY_INFO, mpidr, 0, 0);
@@ -577,6 +576,24 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 					cpu_mpidr[cpu_count++] = mpidr;
 				} else if (state >= 0) {
 					print("core %x is not off (the firmware says %d): not the kernel's to take\n", mpidr, (uint64_t)state);
+				}
+			}
+		} else {
+			for (int distance = 1; distance < plat->cores; distance++) {
+				for (int side = 0; side < 2; side++) {
+					int core = side == 0 ? boot_core + distance : boot_core - distance;
+					uint64_t mpidr = (uint64_t)core << plat->core_shift;
+					int64_t state;
+
+					if (core < 0 || core >= plat->cores || mpidr == this_mpidr) {
+						continue;
+					}
+					state = psci_call(PSCI_AFFINITY_INFO, mpidr, 0, 0);
+					if (state == 1 || state == PSCI_NOT_SUPPORTED) {
+						cpu_mpidr[cpu_count++] = mpidr;
+					} else if (state >= 0) {
+						print("core %x is not off (the firmware says %d): not the kernel's to take\n", mpidr, (uint64_t)state);
+					}
 				}
 			}
 		}
@@ -602,7 +619,8 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		dt_prop_u64(&w, "bus-frequency", 100000000ULL);
 		dt_prop_u64(&w, "memory-frequency", 100000000ULL);
 		dt_prop_u64(&w, "peripheral-frequency", 24000000ULL);
-		if (plat->small_cores & (1u << ((cpu_mpidr[i] >> plat->core_shift) & 31))) {
+		if (plat->small_cores & (1u << (plat->core_mpidrs != NULL ? (uint32_t)i :
+		    (uint32_t)((cpu_mpidr[i] >> plat->core_shift) & 31)))) {
 			dt_prop_u32(&w, "small-core", 1);
 		}
 		dt_end(&w);
