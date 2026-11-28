@@ -1,0 +1,46 @@
+# The whole kernel, built with LLVM's tools and no theos: a check that everything compiles and links
+# (Documentation/building.md: a kernel for a phone is linked by theos' ld64; LLVM's is not laid out the same).
+# Needs the Darwin SDK (233 MB), the XNU release and its dependencies (fetched by the build): not on every push,
+# only when asked, and when this branch changes.
+name: kernel-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [msm8996-support]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: |
+          for attempt in 1 2 3; do
+            if sudo timeout 300 apt-get update -q &&
+               sudo timeout 300 apt-get install -y -q build-essential git curl clang lld python3 perl xz-utils \
+                   flex bison m4 autoconf automake gawk clang-20 lld-20 llvm-20; then
+              exit 0
+            fi
+            sleep $((attempt * 30))
+          done
+          exit 1
+      - name: The phone's package
+        run: tools/device.py add --from https://github.com/LuNanzhi/hakios-msm8996.git
+      - name: The SDK
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks ../sdks
+          git -C ../sdks sparse-checkout set iPhoneOS16.5.sdk
+      - name: The kernel (LLVM 20's tools; the boards' table is made from the packages present)
+        run: |
+          XNU_CLANG_DIR=/usr/lib/llvm-20/bin DARWIN_SDK=$PWD/../sdks/iPhoneOS16.5.sdk kernel/build.sh -j8
+      - name: The loader (compiled with the natrium board among its platforms)
+        run: arch/arm64/boot/build.sh
+      - name: What was made
+        run: |
+          ls -l ../xnu-12377-hakios/BUILD/obj/ 2>/dev/null || true
+          ls -l arch/arm64/boot/loader.efi 2>/dev/null || true
