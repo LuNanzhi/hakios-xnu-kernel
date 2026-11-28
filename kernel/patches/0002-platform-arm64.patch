@@ -1755,9 +1755,10 @@ diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
  	// Enable caches, MMU, ROP and JOP
  	MOV64   x0, SCTLR_EL1_DEFAULT
  	MSR_SCTLR_EL1_X0
-@@ -757,6 +947,7 @@ common_start:
+@@ -757,6 +947,8 @@ common_start:
  	cmp		x0, x1
- 	bne		.
+-	bne		.
++	nop			// hakios: a non-Apple SoC may read some SCTLR bits back differently; do not spin
  #endif /* !VMAPPLE */
 +	LOADER_CHECKPOINT 8		// hakios: MMU enabled and SCTLR read-back matched
  
