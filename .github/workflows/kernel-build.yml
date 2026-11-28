@@ -37,7 +37,9 @@ jobs:
           git -C ../sdks sparse-checkout set iPhoneOS16.5.sdk
       - name: The kernel (LLVM 20's tools; the boards' table is made from the packages present)
         run: |
-          XNU_CLANG_DIR=/usr/lib/llvm-20/bin DARWIN_SDK=$PWD/../sdks/iPhoneOS16.5.sdk kernel/build.sh -j8
+          XNU_CLANG_DIR=/usr/lib/llvm-20/bin DARWIN_SDK=$PWD/../sdks/iPhoneOS16.5.sdk kernel/build.sh -j8 || \
+            { echo "==== exporthdrs.log ===="; cat ../xnu-12377-hakios-deps/exporthdrs.log 2>/dev/null || true; \
+              echo "==== other build logs ===="; ls -t ../xnu-12377-hakios-deps/*.log 2>/dev/null | head -5 | xargs -r -n1 sh -c 'echo "--- $0"; tail -40 "$0"'; exit 1; }
       - name: The loader (compiled with the natrium board among its platforms)
         run: arch/arm64/boot/build.sh
       - name: What was made
