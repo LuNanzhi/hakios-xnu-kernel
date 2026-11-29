@@ -117,6 +117,23 @@ diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
  
  	processor_bootstrap();
  
+@@ -538,7 +538,15 @@ arm_init(
+ 	PE_parse_boot_argn("immediate_NMI", &force_immediate_debug_halt, sizeof(force_immediate_debug_halt));
+ 
+ #if __ARM_PAN_AVAILABLE__
+-	__builtin_arm_wsr("pan", 1);
++	/*
++	 * PAN is an ARMv8.1 feature; the msm8996 is an ARMv8.0 core, where
++	 * PSTATE.PAN and the move that writes it are undefined (the fault is
++	 * "Undefined kernel instruction: d500419f"). Only touch it when the
++	 * feature register says the CPU actually has PAN.
++	 */
++	if (((__builtin_arm_rsr64("ID_AA64MMFR1_EL1") >> 20) & 0xF) != 0) {
++		__builtin_arm_wsr("pan", 1);
++	}
+ #endif  /* __ARM_PAN_AVAILABLE__ */
+ 
+ #if HAS_MTE
 @@ -583,8 +601,11 @@ arm_init(
  
  	/* Setup debugging output. */
