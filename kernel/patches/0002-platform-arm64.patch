@@ -1343,6 +1343,14 @@ diff --git a/osfmk/arm64/proc_reg.h b/osfmk/arm64/proc_reg.h
  
  #define SCTLR_PAC_KEYS_ENABLED    (SCTLR_PACIA_ENABLED | SCTLR_PACIB_ENABLED | SCTLR_PACDA_ENABLED | SCTLR_PACDB_ENABLED)
  #endif /* defined(HAS_APPLE_PAC) */
+@@ -2260,6 +2260,6 @@
+ 	(ARM_TTE_TYPE_BLOCK | ARM_TTE_VALID | ARM_TTE_BLOCK_SH(SH_OUTER_MEMORY) | \
+ 	 ARM_TTE_BLOCK_ATTRINDX(CACHE_ATTRINDX_WRITEBACK) | ARM_TTE_BLOCK_AF)
+ #endif /* __ARM_KERNEL_PROTECT__ */
+-#define ARM_TTE_BOOT_BLOCK_UPPER ARM_TTE_BLOCK_NX
++#define ARM_TTE_BOOT_BLOCK_UPPER 0 /* hakios: MSM8996 honours XN; the bootstrap KVA mapping must be executable to ret into arm_init */
+ 
+ #define ARM_TTE_BOOT_TABLE (ARM_TTE_TYPE_TABLE | ARM_TTE_VALID )
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
