@@ -15,11 +15,17 @@
 #define GENERIC_PSCI_SMP                  1 /* more cores are started through PSCI, see osfmk/arm64/psci_smp.c */
 
 /*
- * The cores this kernel really runs on (Cortex-A55/A78, QEMU cortex-a76) are
- * ARMv8.2: they set PSTATE.PAN on every exception entry, so the kernel must
- * know to lift it around user memory accesses.
+ * PAN (Privileged Access Never) is an ARMv8.1 feature: the QEMU cores this
+ * kernel is otherwise built for (Cortex-A55/A78/a76) have it and set
+ * PSTATE.PAN on every exception entry, so the kernel would have to lift it
+ * around user memory accesses.
+ *
+ * The Snapdragon 821's Kryo is ARMv8.0: there is no PSTATE.PAN, and both the
+ * MSR and the MRS of it are undefined instructions (d500419f / d5384268) that
+ * fault the boot. It is off for every board this build runs on; the cost is a
+ * hardening layer, not functionality (Apple's pre-ARMv8.1 CPUs run this way).
  */
-#define __ARM_PAN_AVAILABLE__     1
+#define __ARM_PAN_AVAILABLE__     0
 
 #define __ARM_ARCH__              8
 #define __ARM_VMSA__              8
