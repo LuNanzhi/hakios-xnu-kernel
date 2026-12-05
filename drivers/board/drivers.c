@@ -32,6 +32,7 @@ extern void hakios_backlight_init(void);        /* bsd/dev/board/backlight.c */
 extern void hakios_thermal_init(void);          /* bsd/dev/board/thermal.c */
 extern void hakios_imu_init(void);              /* bsd/dev/board/imu.c */
 extern void hakios_rtc_init(void);              /* bsd/dev/board/rtc.c */
+extern void hakios_natrium_console_init(void);
 
 /* The touch screen: the driver of the controller this board has, if it lists one. */
 static void
@@ -73,6 +74,7 @@ hakios_drivers_init(void)
 	/* what everything else reads */
 	hakios_input_init();           /* /dev/hakios-touch: the queue every source of touches and keys feeds */
 	hakios_board_init();            /* which board this is and what it has, in the log (board/board.c) */
+	hakios_natrium_console_init();  /* opt-in refresh for natrium's firmware display path */
 
 	/* the processor */
 	if (CONFIG_QCOM_SCMI_PERF) {
