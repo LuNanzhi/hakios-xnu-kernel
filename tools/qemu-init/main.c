@@ -450,7 +450,8 @@ run(char *text)
  * The kernel starts a static program with the stack holding argc, then argv and its NULL, then the
  * environment: _start hands the stack to the C side.
  */
-__asm__(".globl _start\n_start:\n\tmov x0, sp\n\tb _start_with_stack\n");
+/* Keep the original argument vector while aligning SP for the arm64 C entry. */
+__asm__(".globl _start\n_start:\n\tmov x0, sp\n\tand x9, x0, #-16\n\tmov sp, x9\n\tb _start_with_stack\n");
 
 void start_with_stack(long *stack);
 
