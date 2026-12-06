@@ -12,9 +12,16 @@ trap 'rm -f "$object"' EXIT
 "$llvm/ld64.lld" -arch arm64 -platform_version 2 16.5 16.5 -syslibroot "$sdk" \
 	-lSystem -e _main -pie -no_adhoc_codesign -o "$out" "$object"
 commands=$("$llvm/llvm-objdump" --macho --private-headers "$out")
-grep -q '/usr/lib/dyld' <<< "$commands"
-grep -q '/usr/lib/libSystem.B.dylib' <<< "$commands"
+for library in /usr/lib/dyld /usr/lib/libSystem.B.dylib; do
+	if ! grep -Fq "$library" <<< "$commands"; then
+		printf 'Missing %s in Mach-O load commands:\n%s\n' "$library" "$commands" >&2
+		exit 1
+	fi
+done
 symbols=$("$llvm/llvm-nm" --undefined-only "$out")
 for symbol in _open _write _close; do
-	grep -q " $symbol$" <<< "$symbols"
+	if ! grep -Eq "(^|[[:space:]])$symbol([[:space:]]|\\$|$)" <<< "$symbols"; then
+		printf 'Missing import %s in:\n%s\n' "$symbol" "$symbols" >&2
+		exit 1
+	fi
 done
