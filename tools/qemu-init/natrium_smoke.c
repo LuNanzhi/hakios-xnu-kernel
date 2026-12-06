@@ -142,14 +142,28 @@ load_workers(void)
 	return result;
 }
 
+static int
+enabled(const char *marker)
+{
+	long fd = syscall6(SYS_open, (long)marker, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return 0;
+	}
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	return 1;
+}
+
 void
 natrium_smoke(void)
 {
-	long fd = syscall6(SYS_open, (long)"/etc/natrium-smoke", 0, 0, 0, 0, 0);
-	if (fd < 0) {
+	if (enabled("/etc/natrium-runtime-smoke")) {
+		const char *probe[] = { "/bin/natrium-libsystem-probe", NULL };
+		say("natrium runtime: BEGIN\n");
+		report("libSystem exit 73", spawn_and_wait(probe, 73));
+	}
+	if (!enabled("/etc/natrium-smoke")) {
 		return;
 	}
-	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
 
 	const char *child[] = { "/sbin/launchd", "echo", "natrium smoke child", NULL };
 	const char *probe[] = { "/bin/natrium-dyld-probe", NULL };
