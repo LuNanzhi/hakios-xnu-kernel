@@ -483,6 +483,7 @@ start_with_stack(long *stack)
 	about();
 	say("  the kernel ran exec, devfs and the console for it: all is well.\n");
 	say("================================================================\n");
+	natrium_smoke();
 	if (fd < 0) {
 		for (;;) {
 			syscall6(SYS_sigsuspend, 0, 0, 0, 0, 0, 0);

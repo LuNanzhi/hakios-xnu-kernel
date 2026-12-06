@@ -127,6 +127,7 @@ void copy_bytes(void *to, const void *from, size_t n);
 /* main.c: a value of the kernel's by its name (sysctlbyname); whether there is one */
 int sysctl_string(const char *name, char *out, size_t size);
 int sysctl_number(const char *name, uint64_t *value);
+void natrium_smoke(void);
 
 /* the commands: argc words, the command's name first (main.c lists them for the shell) */
 void command_about(int argc, char **argv);
