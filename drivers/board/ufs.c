@@ -57,6 +57,7 @@
 #include "ufshc.h"
 
 #include "board.h"             /* storage { }: the one partition a write may reach */
+#include "natrium_ufs_gpt.c"
 
 /* the page the loader publishes: the same layout as struct loader_block in xnuloader/loader.c */
 #define BLOCK_MAGIC        0x4b434f4c42574452ULL       /* "RDWBLOCK" */
@@ -1642,6 +1643,12 @@ hakios_ufs_init(void)
 	vm_offset_t base;
 
 	if (!PE_parse_boot_argn("ufs_shared_pa", &pa, sizeof(pa)) || pa == 0) {
+		uint32_t natrium_gpt = 0;
+		const struct hakios_board *board = hakios_board();
+		if (board && strcmp(board->name, "natrium") == 0 &&
+		    PE_parse_boot_argn("natrium_ufs_gpt", &natrium_gpt, sizeof(natrium_gpt)) && natrium_gpt == 1) {
+			nat_ufs_init();
+		}
 		return;                 /* the loader was not asked for ufs=2: there is nothing to read through */
 	}
 	base = ml_io_map_unmappable((vm_offset_t)(pa & ~(UFS_PAGE - 1)),

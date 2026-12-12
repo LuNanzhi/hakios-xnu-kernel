@@ -32,4 +32,7 @@ chmod 755 "$W/root/sbin/launchd"
 if [ "${NATRIUM_SMOKE:-0}" = 1 ]; then
 	bash "$HERE/tools/natrium-smoke/build.sh" "$HERE" "$L" "$W"
 fi
+if [ "${NATRIUM_XNU_UFS:-0}" = 1 ]; then
+	touch "$W/root/etc/natrium-xnu-ufs"
+fi
 python3 "$HERE/tools/apfs/mkapfs.py" -o "$out" Root="$W/root" | tail -1

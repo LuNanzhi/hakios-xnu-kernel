@@ -142,14 +142,43 @@ load_workers(void)
 	return result;
 }
 
+static int
+marker(const char *path)
+{
+	long fd = syscall6(SYS_open, (long)path, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return 0;
+	}
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	return 1;
+}
+
+static long
+gpt_sample(const char *path, long size, uint64_t expected)
+{
+	static uint8_t table[3 * 4096];
+	long fd = syscall6(SYS_open, (long)path, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return fd;
+	}
+	long got = syscall6(SYS_read, fd, (long)table, size, 0, 0, 0);
+	long eof = syscall6(SYS_read, fd, (long)table + size - 1, 1, 0, 0, 0);
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	if (got < 0) {
+		return got;
+	}
+	if (got != size || eof != 0 || fnv1a(FNV1A_START, table, got) != expected) {
+		return -EIO;
+	}
+	return 0;
+}
+
 void
 natrium_smoke(void)
 {
-	long fd = syscall6(SYS_open, (long)"/etc/natrium-smoke", 0, 0, 0, 0, 0);
-	if (fd < 0) {
+	if (!marker("/etc/natrium-smoke")) {
 		return;
 	}
-	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
 
 	const char *child[] = { "/sbin/launchd", "echo", "natrium smoke child", NULL };
 	const char *probe[] = { "/bin/natrium-dyld-probe", NULL };
@@ -157,6 +186,10 @@ natrium_smoke(void)
 	int passed = report("spawn+wait", spawn_and_wait(child, 0));
 	passed &= report("ramfs write+read+unlink", ram_file());
 	passed &= report("dylinker entry", spawn_and_wait(probe, 42));
+	if (marker("/etc/natrium-xnu-ufs")) {
+		passed &= report("XNU UFS LUN 0 GPT", gpt_sample("/dev/natrium-gpt0", 2 * 4096, 0x74dc915ad780a813ull));
+		passed &= report("XNU UFS LUN 4 GPT", gpt_sample("/dev/natrium-gpt4", 3 * 4096, 0x6ab274ec11da7b29ull));
+	}
 	passed &= report("four workers for 8s", load_workers());
 	say(passed ? "natrium smoke: COMPLETE PASS\n" : "natrium smoke: COMPLETE FAIL\n");
 }
