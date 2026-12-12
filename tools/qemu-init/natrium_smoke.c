@@ -173,6 +173,31 @@ gpt_sample(const char *path, long size, uint64_t expected)
 	return 0;
 }
 
+static long
+block_sample(const char *path, uint64_t expected)
+{
+	/* Deliberately cross native-sector boundaries at an unaligned byte offset. */
+	static uint8_t sample[9000];
+	long fd = syscall6(SYS_open, (long)path, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return fd;
+	}
+	long got = syscall6(153 /* pread */, fd, (long)sample, sizeof(sample), 1, 0, 0);
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	if (got < 0) {
+		return got;
+	}
+	if (got != sizeof(sample) || fnv1a(FNV1A_START, sample, got) != expected) {
+		return -EIO;
+	}
+	long writable = syscall6(SYS_open, (long)path, O_WRONLY, 0, 0, 0, 0);
+	if (writable >= 0) {
+		syscall6(SYS_close, writable, 0, 0, 0, 0, 0);
+		return -EIO;
+	}
+	return 0;
+}
+
 void
 natrium_smoke(void)
 {
@@ -189,6 +214,8 @@ natrium_smoke(void)
 	if (marker("/etc/natrium-xnu-ufs")) {
 		passed &= report("XNU UFS LUN 0 GPT", gpt_sample("/dev/natrium-gpt0", 2 * 4096, 0x74dc915ad780a813ull));
 		passed &= report("XNU UFS LUN 4 GPT", gpt_sample("/dev/natrium-gpt4", 3 * 4096, 0x6ab274ec11da7b29ull));
+		passed &= report("XNU UFS recovery block", block_sample("/dev/natrium-recovery", 0xb77ca628fafd30d0ull));
+		passed &= report("XNU UFS boot block", block_sample("/dev/natrium-boot", 0x55aa2ced2163aae3ull));
 	}
 	passed &= report("four workers for 8s", load_workers());
 	say(passed ? "natrium smoke: COMPLETE PASS\n" : "natrium smoke: COMPLETE FAIL\n");
