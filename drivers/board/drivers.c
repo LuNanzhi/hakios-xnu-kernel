@@ -24,6 +24,7 @@
 #include "board.h"
 #include "kconfig.h"                    /* (the configuration: CONFIG_NAME 1 or 0, tools/gen_headers.py) */
 #include "log.h"
+#include "natrium_rmi_probe.c"
 
 extern void hakios_bt_uart_init(void);
 extern void hakios_scmi_perf_init(void);
@@ -89,6 +90,7 @@ hakios_drivers_init(void)
 		hakios_virtio_input_init();  /* boot-arg virtio_input=1: QEMU's pointer and keyboard */
 	}
 	touch_controller_init();        /* boot-arg touchscreen=1: the touch screen, by the driver of the controller the board lists */
+	natrium_rmi_probe();
 	if (CONFIG_PROFILER) {
 		hakios_prof_start();  /* boot-arg hakios_prof=NAME: a sampling profiler */
 	}
