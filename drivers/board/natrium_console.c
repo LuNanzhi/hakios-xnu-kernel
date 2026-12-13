@@ -54,14 +54,17 @@ natrium_mdp_ready(const volatile uint32_t *mmcc, const volatile uint32_t *mdp, c
 }
 
 static void
-natrium_present(const volatile uint32_t *src, volatile uint32_t *dst)
+natrium_present(const volatile uint32_t *src, volatile uint32_t *dst, unsigned first_row,
+    unsigned last_row, uint64_t cursor)
 {
-	uint64_t cursor = hakios_natrium_touch_cursor();
 	int cursor_x = (cursor & 0xffffu) * (NATRIUM_WIDTH - 1) / 65535u;
 	int cursor_y = ((cursor >> 16) & 0xffffu) * (NATRIUM_HEIGHT - 1) / 65535u;
 	uint32_t color = (cursor & (1ull << 62)) ? 0x00ff40 : 0xffb000;
 	/* Pack four little-endian XRGB pixels into three aligned stores. */
-	for (unsigned int i = 0; i < NATRIUM_WIDTH * NATRIUM_HEIGHT; i += 4) {
+	unsigned first_pixel = first_row * NATRIUM_WIDTH;
+	src += first_pixel;
+	dst += first_pixel * 3u / 4u;
+	for (unsigned int i = first_pixel; i < NATRIUM_WIDTH * last_row; i += 4) {
 		uint32_t p0 = *src++ & 0xffffff;
 		uint32_t p1 = *src++ & 0xffffff;
 		uint32_t p2 = *src++ & 0xffffff;
@@ -90,6 +93,16 @@ natrium_present(const volatile uint32_t *src, volatile uint32_t *dst)
 }
 
 static void
+natrium_present_cursor_rows(const volatile uint32_t *src, volatile uint32_t *dst,
+    uint64_t old_cursor, uint64_t cursor)
+{
+	unsigned y = ((old_cursor >> 16) & 0xffffu) * (NATRIUM_HEIGHT - 1) / 65535u;
+	unsigned first = y > 20 ? y - 20 : 0;
+	unsigned last = y + 21 < NATRIUM_HEIGHT ? y + 21 : NATRIUM_HEIGHT;
+	natrium_present(src, dst, first, last, cursor);
+}
+
+static void
 natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 {
 	const volatile uint32_t *gcc = (const volatile uint32_t *)ml_io_map(NATRIUM_GCC_PAGE_PA, 0x4000);
@@ -99,6 +112,8 @@ natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 	vm_offset_t splash_page = ml_io_map_wcomb(NATRIUM_SPLASH_PAGE_PA, NATRIUM_SPLASH_OFFSET + NATRIUM_SPLASH_SIZE);
 	bool presented = false;
 	unsigned frames = 0;
+	unsigned partial_frames = 0;
+	uint64_t previous_cursor = 0;
 
 	if (gcc && mmcc && mdp && dsi && splash_page && (gcc[0x1008 / 4] & 1u) &&
 	    natrium_mdp_ready(mmcc, mdp, dsi)) {
@@ -107,11 +122,23 @@ natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 		hakios_say("natrium console: firmware DSI0 command route ready\n");
 		while ((gcc[0x1008 / 4] & 1u) && natrium_mdp_ready(mmcc, mdp, dsi)) {
 			if (dsi[0x008 / 4] == 0) {
-				natrium_present((const volatile uint32_t *)vinfo.v_baseaddr, splash);
+				uint64_t cursor = hakios_natrium_touch_cursor();
+				const volatile uint32_t *src = (const volatile uint32_t *)vinfo.v_baseaddr;
+				if ((cursor & (1ull << 63)) && frames % 40 != 0) {
+					if (previous_cursor & (1ull << 63)) {
+						natrium_present_cursor_rows(src, splash, previous_cursor, cursor);
+					}
+					natrium_present_cursor_rows(src, splash, cursor, cursor);
+					partial_frames++;
+				} else {
+					natrium_present(src, splash, 0, NATRIUM_HEIGHT, cursor);
+				}
+				previous_cursor = cursor;
 				__asm__ volatile("dsb sy" ::: "memory");
 				mdp[0x201c / 4] = 1;
 				if (++frames % 100 == 0) {
-					printf("natrium console: frames=%u refresh_ms=%u\n", frames, NATRIUM_REFRESH_MS);
+					printf("natrium console: frames=%u partial=%u refresh_ms=%u\n",
+					    frames, partial_frames, NATRIUM_REFRESH_MS);
 				}
 				if (!presented) {
 					hakios_say("natrium console: submitted first frame\n");
