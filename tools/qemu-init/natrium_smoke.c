@@ -211,6 +211,84 @@ touch_gesture(void)
 	return result;
 }
 
+static long
+touch_two_fingers(void)
+{
+	long fd = syscall6(SYS_open, (long)HAKIOS_TOUCH_DEVICE, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return fd;
+	}
+	struct hakios_touch last[10] = { 0 };
+	unsigned held = 0, moved = 0, pair = 0;
+	long result;
+	say("natrium touch: MULTITOUCH READY - slide two fingers together, then lift both\n");
+	for (;;) {
+		struct hakios_touch event;
+		result = syscall6(SYS_read, fd, (long)&event, sizeof(event), 0, 0, 0);
+		if (result == -EINTR) {
+			continue;
+		}
+		if (result != sizeof(event)) {
+			result = result < 0 ? result : -EIO;
+			break;
+		}
+		if (event.type < HAKIOS_TOUCH_DOWN || event.type > HAKIOS_TOUCH_UP) {
+			continue;
+		}
+		if (event.finger >= 10 || event.x > 65535u || event.y > 65535u || !event.time) {
+			result = -EINVAL;
+			break;
+		}
+		unsigned bit = 1u << event.finger;
+		struct hakios_touch *previous = &last[event.finger];
+		if (event.type == HAKIOS_TOUCH_DOWN) {
+			if (held & bit) {
+				result = -EINVAL;
+				break;
+			}
+			held |= bit;
+			moved &= ~bit;
+			*previous = event;
+			touch_sample("MULTI DOWN", &event);
+			if (!pair && __builtin_popcount(held) == 2) {
+				pair = held;
+				moved &= ~pair;
+			}
+			continue;
+		}
+		if (!(held & bit)) {
+			continue;
+		}
+		if (event.time < previous->time) {
+			result = -EINVAL;
+			break;
+		}
+		if (event.type == HAKIOS_TOUCH_MOVE) {
+			if (event.x != previous->x || event.y != previous->y) {
+				moved |= bit;
+			}
+			*previous = event;
+			continue;
+		}
+		if (event.x != previous->x || event.y != previous->y) {
+			result = -EINVAL;
+			break;
+		}
+		touch_sample("MULTI LAST", previous);
+		touch_sample("MULTI UP", &event);
+		held &= ~bit;
+		if (pair && !(held & pair)) {
+			if ((moved & pair) == pair) {
+				result = 0;
+				break;
+			}
+			pair = 0;
+		}
+	}
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	return result;
+}
+
 void
 natrium_smoke(void)
 {
@@ -231,6 +309,8 @@ natrium_smoke(void)
 	fd = syscall6(SYS_open, (long)"/etc/natrium-touch-smoke", 0, 0, 0, 0, 0);
 	if (fd >= 0) {
 		syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
-		report("touch gesture", touch_gesture());
+		if (report("touch gesture", touch_gesture())) {
+			report("two-finger gesture", touch_two_fingers());
+		}
 	}
 }
