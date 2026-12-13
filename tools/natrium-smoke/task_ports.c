@@ -1,6 +1,7 @@
 #include <mach/mach.h>
 #include <mach/mig_errors.h>
 #include <stdio.h>
+#include <string.h>
 
 /* Preserve the iOS 16 array API while sending XNU's inline-three-port RPCs. */
 union ports_reply {
@@ -22,12 +23,9 @@ ports_rpc(mach_msg_header_t *request, union ports_reply *reply)
 		return kr;
 	}
 	request->msgh_local_port = receive;
-	kr = mach_msg(request, MACH_SEND_MSG, request->msgh_size, 0,
-	    MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
-	if (kr == MACH_MSG_SUCCESS) {
-		kr = mach_msg(&reply->error.Head, MACH_RCV_MSG, 0, sizeof(*reply),
-		    receive, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
-	}
+	memcpy(reply, request, request->msgh_size);
+	kr = mach_msg(&reply->error.Head, MACH_SEND_MSG | MACH_RCV_MSG, request->msgh_size,
+	    sizeof(*reply), receive, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
 	mach_port_mod_refs(mach_task_self(), receive, MACH_PORT_RIGHT_RECEIVE, -1);
 	if (kr != MACH_MSG_SUCCESS) {
 		return kr;
