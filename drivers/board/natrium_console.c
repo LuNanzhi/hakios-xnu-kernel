@@ -23,7 +23,7 @@
 #define NATRIUM_MMCC_PA           0x008c0000u
 #define NATRIUM_DSI0_PA           0x00994000u
 #define NATRIUM_GCC_PAGE_PA       0x00308000u
-#define NATRIUM_REFRESH_MS        250u
+#define NATRIUM_REFRESH_MS        50u
 
 extern struct vc_info vinfo;
 extern uint64_t hakios_natrium_touch_cursor(void);
@@ -77,7 +77,10 @@ natrium_present(const volatile uint32_t *src, volatile uint32_t *dst)
 					pixels[j] = color;
 				}
 			}
-			p0 = pixels[0]; p1 = pixels[1]; p2 = pixels[2]; p3 = pixels[3];
+			p0 = pixels[0];
+			p1 = pixels[1];
+			p2 = pixels[2];
+			p3 = pixels[3];
 		}
 
 		*dst++ = p0 | (p1 << 24);
@@ -95,6 +98,7 @@ natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 	const volatile uint32_t *dsi = (const volatile uint32_t *)ml_io_map(NATRIUM_DSI0_PA, 0x4000);
 	vm_offset_t splash_page = ml_io_map_wcomb(NATRIUM_SPLASH_PAGE_PA, NATRIUM_SPLASH_OFFSET + NATRIUM_SPLASH_SIZE);
 	bool presented = false;
+	unsigned frames = 0;
 
 	if (gcc && mmcc && mdp && dsi && splash_page && (gcc[0x1008 / 4] & 1u) &&
 	    natrium_mdp_ready(mmcc, mdp, dsi)) {
@@ -106,6 +110,9 @@ natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 				natrium_present((const volatile uint32_t *)vinfo.v_baseaddr, splash);
 				__asm__ volatile("dsb sy" ::: "memory");
 				mdp[0x201c / 4] = 1;
+				if (++frames % 100 == 0) {
+					printf("natrium console: frames=%u refresh_ms=%u\n", frames, NATRIUM_REFRESH_MS);
+				}
 				if (!presented) {
 					hakios_say("natrium console: submitted first frame\n");
 					presented = true;
