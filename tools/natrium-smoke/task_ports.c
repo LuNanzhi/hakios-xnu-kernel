@@ -28,7 +28,7 @@ ports_rpc(mach_msg_header_t *request, union ports_reply *reply)
 		kr = mach_msg(&reply->error.Head, MACH_RCV_MSG, 0, sizeof(*reply),
 		    receive, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
 	}
-	mach_port_destroy(mach_task_self(), receive);
+	mach_port_mod_refs(mach_task_self(), receive, MACH_PORT_RIGHT_RECEIVE, -1);
 	if (kr != MACH_MSG_SUCCESS) {
 		return kr;
 	}
