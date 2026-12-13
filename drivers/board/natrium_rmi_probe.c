@@ -1,10 +1,20 @@
 /* Included by drivers.c: opt-in polling for natrium's Synaptics TD4722B7. */
 #include <kern/thread.h>
+#include <os/atomic_private.h>
 
 #include "kernel.h"
 #include "mmio.h"
 
 static vm_offset_t natrium_rmi_tlmm;
+static uint64_t natrium_rmi_cursor;
+
+uint64_t hakios_natrium_touch_cursor(void);
+
+uint64_t
+hakios_natrium_touch_cursor(void)
+{
+	return os_atomic_load(&natrium_rmi_cursor, relaxed);
+}
 #define HAKIOS_TLMM natrium_rmi_tlmm
 #include "tlmm.h"
 #include "i2c_gpio.h"
@@ -166,6 +176,9 @@ nat_rmi_post_frame(const struct nat_rmi_touch *layout, struct nat_rmi_contact *c
 			if (last->down) {
 				hakios_touch_post(HAKIOS_TOUCH_UP, slot, last->x, last->y);
 				last->down = false;
+				if (slot == 0) {
+					os_atomic_store(&natrium_rmi_cursor, (1ull << 63) | ((uint64_t)last->y << 16) | last->x, relaxed);
+				}
 			}
 			continue;
 		}
@@ -175,6 +188,9 @@ nat_rmi_post_frame(const struct nat_rmi_touch *layout, struct nat_rmi_contact *c
 		if (!last->down || x != last->x || y != last->y) {
 			hakios_touch_post(last->down ? HAKIOS_TOUCH_MOVE : HAKIOS_TOUCH_DOWN, slot, x, y);
 			*last = (struct nat_rmi_contact){ .x = x, .y = y, .down = true };
+			if (slot == 0) {
+				os_atomic_store(&natrium_rmi_cursor, (3ull << 62) | ((uint64_t)y << 16) | x, relaxed);
+			}
 		}
 	}
 }

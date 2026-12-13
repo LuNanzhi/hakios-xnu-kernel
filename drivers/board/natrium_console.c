@@ -26,6 +26,7 @@
 #define NATRIUM_REFRESH_MS        250u
 
 extern struct vc_info vinfo;
+extern uint64_t hakios_natrium_touch_cursor(void);
 void hakios_natrium_console_init(void);
 
 static bool
@@ -55,12 +56,29 @@ natrium_mdp_ready(const volatile uint32_t *mmcc, const volatile uint32_t *mdp, c
 static void
 natrium_present(const volatile uint32_t *src, volatile uint32_t *dst)
 {
+	uint64_t cursor = hakios_natrium_touch_cursor();
+	int cursor_x = (cursor & 0xffffu) * (NATRIUM_WIDTH - 1) / 65535u;
+	int cursor_y = ((cursor >> 16) & 0xffffu) * (NATRIUM_HEIGHT - 1) / 65535u;
+	uint32_t color = (cursor & (1ull << 62)) ? 0x00ff40 : 0xffb000;
 	/* Pack four little-endian XRGB pixels into three aligned stores. */
 	for (unsigned int i = 0; i < NATRIUM_WIDTH * NATRIUM_HEIGHT; i += 4) {
 		uint32_t p0 = *src++ & 0xffffff;
 		uint32_t p1 = *src++ & 0xffffff;
 		uint32_t p2 = *src++ & 0xffffff;
 		uint32_t p3 = *src++ & 0xffffff;
+		int y = i / NATRIUM_WIDTH;
+		if ((cursor & (1ull << 63)) && y >= cursor_y - 20 && y <= cursor_y + 20) {
+			uint32_t pixels[4] = { p0, p1, p2, p3 };
+			for (unsigned j = 0; j < 4; j++) {
+				int dx = (int)((i + j) % NATRIUM_WIDTH) - cursor_x;
+				int dy = y - cursor_y;
+				if ((dx >= -20 && dx <= 20 && dy >= -2 && dy <= 2) ||
+				    (dy >= -20 && dy <= 20 && dx >= -2 && dx <= 2)) {
+					pixels[j] = color;
+				}
+			}
+			p0 = pixels[0]; p1 = pixels[1]; p2 = pixels[2]; p3 = pixels[3];
+		}
 
 		*dst++ = p0 | (p1 << 24);
 		*dst++ = (p1 >> 8) | (p2 << 16);
