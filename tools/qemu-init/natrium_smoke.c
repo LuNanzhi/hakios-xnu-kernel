@@ -1,4 +1,5 @@
 #include "init.h"
+#include "../../include/board/input.h"
 
 #define SYS_wait4       7
 #define SYS_unlink      10
@@ -142,6 +143,74 @@ load_workers(void)
 	return result;
 }
 
+static void
+touch_sample(const char *phase, const struct hakios_touch *event)
+{
+	char line[112];
+	size_t at = append(line, 0, sizeof(line), "natrium touch: ");
+	at = append(line, at, sizeof(line), phase);
+	at = append(line, at, sizeof(line), " slot=");
+	at = append_number(line, at, sizeof(line), event->finger);
+	at = append(line, at, sizeof(line), " x=");
+	at = append_number(line, at, sizeof(line), event->x);
+	at = append(line, at, sizeof(line), " y=");
+	at = append_number(line, at, sizeof(line), event->y);
+	append(line, at, sizeof(line), "\n");
+	say(line);
+}
+
+static long
+touch_gesture(void)
+{
+	long fd = syscall6(SYS_open, (long)HAKIOS_TOUCH_DEVICE, 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		return fd;
+	}
+	say("natrium touch: READY - swipe with one finger and lift\n");
+	struct hakios_touch start = { 0 }, move = { 0 };
+	int down = 0, moved = 0;
+	long result;
+	for (;;) {
+		struct hakios_touch event;
+		result = syscall6(SYS_read, fd, (long)&event, sizeof(event), 0, 0, 0);
+		if (result == -EINTR) {
+			continue;
+		}
+		if (result != sizeof(event)) {
+			result = result < 0 ? result : -EIO;
+			break;
+		}
+		if (event.type < HAKIOS_TOUCH_DOWN || event.type > HAKIOS_TOUCH_UP ||
+		    event.x > 65535u || event.y > 65535u || !event.time) {
+			continue;
+		}
+		if (!down && event.type == HAKIOS_TOUCH_DOWN) {
+			start = event;
+			down = 1;
+			continue;
+		}
+		if (!down || event.finger != start.finger || event.time < start.time) {
+			continue;
+		}
+		if (event.type == HAKIOS_TOUCH_MOVE) {
+			move = event;
+			moved |= event.x != start.x || event.y != start.y;
+		}
+		if (event.type == HAKIOS_TOUCH_UP) {
+			if (moved && event.time >= move.time && event.x == move.x && event.y == move.y) {
+				touch_sample("DOWN", &start);
+				touch_sample("MOVE", &move);
+				touch_sample("UP", &event);
+				result = 0;
+				break;
+			}
+			down = moved = 0;
+		}
+	}
+	syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	return result;
+}
+
 void
 natrium_smoke(void)
 {
@@ -159,4 +228,9 @@ natrium_smoke(void)
 	passed &= report("dylinker entry", spawn_and_wait(probe, 42));
 	passed &= report("four workers for 8s", load_workers());
 	say(passed ? "natrium smoke: COMPLETE PASS\n" : "natrium smoke: COMPLETE FAIL\n");
+	fd = syscall6(SYS_open, (long)"/etc/natrium-touch-smoke", 0, 0, 0, 0, 0);
+	if (fd >= 0) {
+		syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+		report("touch gesture", touch_gesture());
+	}
 }
