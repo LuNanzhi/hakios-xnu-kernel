@@ -124,7 +124,8 @@ natrium_console_thread(__unused void *argument, __unused wait_result_t result)
 			if (dsi[0x008 / 4] == 0) {
 				uint64_t cursor = hakios_natrium_touch_cursor();
 				const volatile uint32_t *src = (const volatile uint32_t *)vinfo.v_baseaddr;
-				if ((cursor & (1ull << 63)) && frames % 40 != 0) {
+				/* A released contact may coincide with console output or scrolling. */
+				if ((cursor & (1ull << 62)) && frames % 40 != 0) {
 					if (previous_cursor & (1ull << 63)) {
 						natrium_present_cursor_rows(src, splash, previous_cursor, cursor);
 					}
