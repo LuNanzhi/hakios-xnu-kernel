@@ -1,5 +1,6 @@
 #include <mach/mach.h>
 #include <mach/mig_errors.h>
+#include <mach/mach_traps.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -24,8 +25,14 @@ ports_rpc(mach_msg_header_t *request, union ports_reply *reply)
 	}
 	request->msgh_local_port = receive;
 	memcpy(reply, request, request->msgh_size);
-	kr = mach_msg(&reply->error.Head, MACH_SEND_MSG | MACH_RCV_MSG, request->msgh_size,
-	    sizeof(*reply), receive, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	/* The generic iOS 16 mach_msg wrapper classifies this as an MQ call. */
+	unsigned descriptors = (request->msgh_bits & MACH_MSGH_BITS_COMPLEX) ? 3 : 0;
+	kr = mach_msg2_trap(reply, 0x0000000200000000ull | MACH_SEND_MSG | MACH_RCV_MSG,
+	    ((uint64_t)request->msgh_size << 32) | request->msgh_bits,
+	    ((uint64_t)receive << 32) | request->msgh_remote_port,
+	    (uint64_t)(uint32_t)request->msgh_id << 32,
+	    ((uint64_t)receive << 32) | descriptors,
+	    sizeof(*reply), MACH_MSG_TIMEOUT_NONE);
 	mach_port_mod_refs(mach_task_self(), receive, MACH_PORT_RIGHT_RECEIVE, -1);
 	if (kr != MACH_MSG_SUCCESS) {
 		return kr;
