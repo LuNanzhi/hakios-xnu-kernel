@@ -1,0 +1,130 @@
+#include <mach/mach.h>
+#include <mach/mig_errors.h>
+#include <stdio.h>
+
+/* Preserve the iOS 16 array API while sending XNU's inline-three-port RPCs. */
+union ports_reply {
+	mig_reply_error_t error;
+	struct {
+		mach_msg_header_t head;
+		mach_msg_body_t body;
+		mach_msg_port_descriptor_t ports[3];
+	} ports;
+	unsigned char storage[512];
+};
+
+static kern_return_t
+ports_rpc(mach_msg_header_t *request, union ports_reply *reply)
+{
+	mach_port_t receive = MACH_PORT_NULL;
+	kern_return_t kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &receive);
+	if (kr != KERN_SUCCESS) {
+		return kr;
+	}
+	request->msgh_local_port = receive;
+	kr = mach_msg(request, MACH_SEND_MSG, request->msgh_size, 0,
+	    MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	if (kr == MACH_MSG_SUCCESS) {
+		kr = mach_msg(&reply->error.Head, MACH_RCV_MSG, 0, sizeof(*reply),
+		    receive, MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+	}
+	mach_port_destroy(mach_task_self(), receive);
+	if (kr != MACH_MSG_SUCCESS) {
+		return kr;
+	}
+	if (reply->error.Head.msgh_id != request->msgh_id + 100) {
+		mach_msg_destroy(&reply->error.Head);
+		return MIG_REPLY_MISMATCH;
+	}
+	return KERN_SUCCESS;
+}
+
+static kern_return_t
+natrium_ports_register(task_t task, mach_port_array_t ports, mach_msg_type_number_t count)
+{
+	if (count > 3 || (count && !ports)) {
+		return KERN_INVALID_ARGUMENT;
+	}
+	struct {
+		mach_msg_header_t head;
+		mach_msg_body_t body;
+		mach_msg_port_descriptor_t ports[3];
+	} request = { 0 };
+	request.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE) |
+	    MACH_MSGH_BITS_COMPLEX;
+	request.head.msgh_size = sizeof(request);
+	request.head.msgh_remote_port = task;
+	request.head.msgh_id = 3403;
+	request.body.msgh_descriptor_count = 3;
+	for (unsigned i = 0; i < 3; i++) {
+		request.ports[i].name = i < count ? ports[i] : MACH_PORT_NULL;
+		request.ports[i].disposition = MACH_MSG_TYPE_COPY_SEND;
+		request.ports[i].type = MACH_MSG_PORT_DESCRIPTOR;
+	}
+	union ports_reply reply = { 0 };
+	kern_return_t kr = ports_rpc(&request.head, &reply);
+	if (kr == KERN_SUCCESS) {
+		if (reply.error.Head.msgh_bits & MACH_MSGH_BITS_COMPLEX) {
+			mach_msg_destroy(&reply.error.Head);
+			kr = MIG_TYPE_ERROR;
+		} else if (reply.error.Head.msgh_size != sizeof(mig_reply_error_t)) {
+			kr = MIG_TYPE_ERROR;
+		} else {
+			kr = reply.error.RetCode;
+		}
+	}
+	dprintf(2, "natrium ports: register count=%u result=%d\n", count, kr);
+	return kr;
+}
+
+static kern_return_t
+natrium_ports_lookup(task_t task, mach_port_array_t *ports, mach_msg_type_number_t *count)
+{
+	if (!ports || !count) {
+		return KERN_INVALID_ARGUMENT;
+	}
+	*ports = NULL;
+	*count = 0;
+	mach_msg_header_t request = { 0 };
+	request.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+	request.msgh_size = sizeof(request);
+	request.msgh_remote_port = task;
+	request.msgh_id = 3404;
+	union ports_reply reply = { 0 };
+	kern_return_t kr = ports_rpc(&request, &reply);
+	if (kr != KERN_SUCCESS) {
+		return kr;
+	}
+	if (!(reply.error.Head.msgh_bits & MACH_MSGH_BITS_COMPLEX)) {
+		return reply.error.Head.msgh_size == sizeof(mig_reply_error_t) ? reply.error.RetCode : MIG_TYPE_ERROR;
+	}
+	if (reply.ports.head.msgh_size != sizeof(reply.ports) || reply.ports.body.msgh_descriptor_count != 3) {
+		mach_msg_destroy(&reply.ports.head);
+		return MIG_TYPE_ERROR;
+	}
+	for (unsigned i = 0; i < 3; i++) {
+		if (reply.ports.ports[i].type != MACH_MSG_PORT_DESCRIPTOR) {
+			mach_msg_destroy(&reply.ports.head);
+			return MIG_TYPE_ERROR;
+		}
+	}
+	vm_address_t array = 0;
+	kr = vm_allocate(mach_task_self(), &array, 3 * sizeof(mach_port_t), VM_FLAGS_ANYWHERE);
+	if (kr != KERN_SUCCESS) {
+		mach_msg_destroy(&reply.ports.head);
+		return kr;
+	}
+	*ports = (mach_port_array_t)array;
+	for (unsigned i = 0; i < 3; i++) {
+		(*ports)[i] = reply.ports.ports[i].name;
+	}
+	*count = 3;
+	dprintf(2, "natrium ports: lookup count=3 result=0\n");
+	return KERN_SUCCESS;
+}
+
+__attribute__((used, section("__DATA,__interpose")))
+static const struct { const void *replacement; const void *original; } interpose[] = {
+	{ natrium_ports_register, mach_ports_register },
+	{ natrium_ports_lookup, mach_ports_lookup },
+};

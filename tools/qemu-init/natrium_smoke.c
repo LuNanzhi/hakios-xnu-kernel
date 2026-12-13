@@ -236,7 +236,8 @@ natrium_smoke(void)
 		long result = runtime_smoke();
 		if (report("Darwin runtime", result) && marker("/etc/natrium-launchd-test")) {
 			const char *args[] = { "/sbin/launchd", NULL };
-			const char *env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL };
+			const char *env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+			    "DYLD_INSERT_LIBRARIES=/usr/lib/natrium-task-ports.dylib", NULL };
 			say("natrium bootstrap: handing PID 1 to Apple launchd\n");
 			result = syscall6(59 /* execve */, (long)"/sbin/apple-launchd", (long)args, (long)env, 0, 0, 0);
 			report("Apple launchd exec", result);
