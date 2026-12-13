@@ -18,7 +18,12 @@ static kern_return_t
 ports_rpc(mach_msg_header_t *request, union ports_reply *reply)
 {
 	mach_port_t receive = MACH_PORT_NULL;
-	kern_return_t kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &receive);
+	/* New XNU reads 24 option bytes. Older SDKs expose a smaller structure. */
+	struct {
+		mach_port_options_t options;
+		uint64_t padding;
+	} construction = { .options = { .flags = MPO_REPLY_PORT } };
+	kern_return_t kr = mach_port_construct(mach_task_self(), &construction.options, 0, &receive);
 	if (kr != KERN_SUCCESS) {
 		return kr;
 	}
