@@ -1,6 +1,7 @@
 /* Included by ufs.c. Read-only access to natrium's boot and recovery partitions. */
 #include "cache.h"
 #include "mmio.h"
+#include <pexpert/device_tree.h>
 #include <vm/vm_kern.h>
 #include <vm/vm_kern_xnu.h>
 
@@ -9,7 +10,7 @@ enum {
 	NAT_UFS_HCS = 0x30, NAT_UFS_HCE = 0x34, NAT_UFS_BASE = 0x50,
 	NAT_UFS_BASE_HI = 0x54, NAT_UFS_DOOR = 0x58, NAT_UFS_CLEAR = 0x5c, NAT_UFS_RUN = 0x60,
 	NAT_UFS_BLOCK = 4096, NAT_UFS_RESPONSE = 512, NAT_UFS_PRD = 1024,
-	NAT_UFS_APFS_MINOR = 2, NAT_UFS_APFS_BLOCKS = 1024,
+	NAT_UFS_APFS_MINOR = 2, NAT_UFS_APFS_EXTENTS = 128, NAT_UFS_TRANSFER_BLOCKS = 64,
 };
 
 static const struct {
@@ -27,14 +28,21 @@ static struct {
 } nat_ufs_partitions[] = {
 	{ 0, 2, "recovery", "natrium-recovery", 0, 0, NAT_UFS_BLOCK },
 	{ 4, 3, "boot", "natrium-boot", 0, 0, NAT_UFS_BLOCK },
-	{ 0, 2, "cache", "natrium-apfs", 0, 0, NAT_UFS_BLOCK },
+	{ 0, 2, "userdata", "natrium-apfs", 0, 0, NAT_UFS_BLOCK },
 };
+
+struct nat_ufs_apfs_map {
+	char magic[8];
+	uint32_t count, blocks;
+	struct { uint32_t start, blocks; } extents[NAT_UFS_APFS_EXTENTS];
+};
+static struct nat_ufs_apfs_map nat_apfs_map;
 
 struct nat_ufs_dma {
 	uint32_t list[32][8];
 	uint8_t upiu[NAT_UFS_PRD];
 	uint32_t prd[4];
-	uint8_t data[3 * NAT_UFS_BLOCK] __attribute__((aligned(NAT_UFS_BLOCK)));
+	uint8_t data[NAT_UFS_TRANSFER_BLOCKS * NAT_UFS_BLOCK] __attribute__((aligned(NAT_UFS_BLOCK)));
 };
 
 static LCK_GRP_DECLARE(nat_ufs_group, "natrium-ufs-gpt");
@@ -73,10 +81,11 @@ nat_ufs_transfer(uint8_t lun, uint32_t lba, uint8_t blocks)
 	    old_hi || !old_lo || (old_lo & 1023) || old_lo == nat_ufs_pa) {
 		return EBUSY;
 	}
-	bzero(dma, sizeof(*dma));
+	bzero(dma, offsetof(struct nat_ufs_dma, data));
 	dma->upiu[0] = 0x01;
 	dma->upiu[1] = 0x40;
 	dma->upiu[2] = lun;
+	dma->upiu[13] = (uint8_t)(size >> 16);
 	dma->upiu[14] = (uint8_t)(size >> 8);
 	dma->upiu[16] = 0x28;                 /* READ(10) */
 	dma->upiu[18] = (uint8_t)(lba >> 24);
@@ -91,7 +100,7 @@ nat_ufs_transfer(uint8_t lun, uint32_t lba, uint8_t blocks)
 	dma->list[0][4] = (uint32_t)(nat_ufs_pa + offsetof(struct nat_ufs_dma, upiu));
 	dma->list[0][6] = ((NAT_UFS_RESPONSE / 4) << 16) | (NAT_UFS_RESPONSE / 4);
 	dma->list[0][7] = ((NAT_UFS_PRD / 4) << 16) | 1;
-	hakios_cache_flush((uintptr_t)dma, (uintptr_t)dma + sizeof(*dma));
+	hakios_cache_flush((uintptr_t)dma, (uintptr_t)dma->data + size);
 
 	wr(regs + NAT_UFS_RUN, 0);
 	if (rd(regs + NAT_UFS_RUN) != 0) {
@@ -116,7 +125,7 @@ nat_ufs_transfer(uint8_t lun, uint32_t lba, uint8_t blocks)
 				return EIO;
 			}
 		}
-		hakios_cache_invalidate((uintptr_t)dma, (uintptr_t)dma + sizeof(*dma));
+		hakios_cache_invalidate((uintptr_t)dma, (uintptr_t)dma->data + size);
 		if (rd(regs + NAT_UFS_IS) & 1) {
 			wr(regs + NAT_UFS_IS, 1);
 		}
@@ -135,14 +144,14 @@ nat_ufs_transfer(uint8_t lun, uint32_t lba, uint8_t blocks)
 		nat_ufs_failed = true;
 		return EIO;
 	}
-	printf("natrium ufs: XNU LUN %u LBA %u blocks %u, OCS %x response %02x/%02x/%02x, queue restored\n",
-	    lun, lba, blocks, dma->list[0][2], response[0], response[6], response[7]);
 	if (error) {
 		return error;
 	}
 	if ((dma->list[0][2] & 0xff) || (response[0] & 0x3f) != 0x21 ||
 	    (response[1] & 0x60) || response[3] || response[6] || response[7] ||
 	    response[12] || response[13] || response[14] || response[15]) {
+		printf("natrium ufs: read failed LUN %u LBA %u, OCS %x response %02x/%02x/%02x\n",
+		    lun, lba, dma->list[0][2], response[0], response[6], response[7]);
 		return EIO;
 	}
 	return 0;
@@ -273,28 +282,58 @@ nat_ufs_find_partition(unsigned i)
 static bool
 nat_ufs_find_apfs(unsigned i)
 {
-	uint32_t lba = 0;
-	if (!PE_parse_boot_argn("natrium_apfs_lba", &lba, sizeof(lba)) || lba == 0 ||
-	    !nat_ufs_find_partition(i)) {
+	DTEntry chosen;
+	const void *property;
+	unsigned int length;
+	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess ||
+	    SecureDTGetProperty(chosen, "natrium-ufs-apfs", &property, &length) != kSuccess ||
+	    length != sizeof(nat_apfs_map)) {
 		return false;
 	}
+	memcpy(&nat_apfs_map, property, sizeof(nat_apfs_map));
+	if (memcmp(nat_apfs_map.magic, "NATAPFS1", 8) != 0 || !nat_apfs_map.count ||
+	    nat_apfs_map.count > NAT_UFS_APFS_EXTENTS || !nat_ufs_find_partition(i))
+		return false;
 	uint32_t first = nat_ufs_partitions[i].first;
 	uint32_t blocks = nat_ufs_partitions[i].blocks;
-	/* Cache is only used to bound the verified extent, which is the device we expose. */
+	/* Userdata bounds the mapped file's extents. The parent partition stays unavailable. */
 	nat_ufs_partitions[i].blocks = 0;
-	if (lba < first || blocks < NAT_UFS_APFS_BLOCKS ||
-	    lba - first > blocks - NAT_UFS_APFS_BLOCKS ||
+	uint64_t total = 0;
+	for (unsigned j = 0; j < nat_apfs_map.count; j++) {
+		uint32_t lba = nat_apfs_map.extents[j].start, count = nat_apfs_map.extents[j].blocks;
+		if (lba < first || !count || count > blocks || lba - first > blocks - count) {
+			return false;
+		}
+		total += count;
+	}
+	uint32_t lba = nat_apfs_map.extents[0].start;
+	if (total != nat_apfs_map.blocks || total > blocks ||
 	    nat_ufs_transfer(nat_ufs_partitions[i].lun, lba, 1)) {
 		return false;
 	}
 	uint8_t *nx = nat_ufs_dma->data;
 	if (memcmp(nx + 32, "NXSB", 4) != 0 || nat_ufs_gpt32(nx + 36) != NAT_UFS_BLOCK ||
-	    nat_ufs_gpt64(nx + 40) != NAT_UFS_APFS_BLOCKS) {
+	    nat_ufs_gpt64(nx + 40) != total) {
 		return false;
 	}
 	nat_ufs_partitions[i].first = lba;
-	nat_ufs_partitions[i].blocks = NAT_UFS_APFS_BLOCKS;
+	nat_ufs_partitions[i].blocks = (uint32_t)total;
 	return true;
+}
+
+static void
+nat_ufs_apfs_lba(uint32_t logical, uint32_t *physical, uint8_t *blocks)
+{
+	for (unsigned i = 0; i < nat_apfs_map.count; i++) {
+		uint32_t count = nat_apfs_map.extents[i].blocks;
+		if (logical < count) {
+			*physical = nat_apfs_map.extents[i].start + logical;
+			*blocks = (uint8_t)MIN(*blocks, count - logical);
+			return;
+		}
+		logical -= count;
+	}
+	*blocks = 0;
 }
 
 static int
@@ -374,7 +413,16 @@ nat_ufs_strategy(buf_t bp)
 				unsigned lead = (unsigned)(offset % NAT_UFS_BLOCK);
 				size_t take = MIN(want - done, sizeof(nat_ufs_dma->data) - lead);
 				uint8_t blocks = (uint8_t)((lead + take + NAT_UFS_BLOCK - 1) / NAT_UFS_BLOCK);
-				uint32_t lba = nat_ufs_partitions[i].first + (uint32_t)(offset / NAT_UFS_BLOCK);
+				uint32_t logical = (uint32_t)(offset / NAT_UFS_BLOCK);
+				uint32_t lba = nat_ufs_partitions[i].first + logical;
+				if (i == NAT_UFS_APFS_MINOR) {
+					nat_ufs_apfs_lba(logical, &lba, &blocks);
+					if (!blocks) {
+						error = EIO;
+						break;
+					}
+					take = MIN(take, (size_t)blocks * NAT_UFS_BLOCK - lead);
+				}
 				error = nat_ufs_transfer(nat_ufs_partitions[i].lun, lba, blocks);
 				if (!error) {
 					memcpy(dest + done, nat_ufs_dma->data + lead, take);
