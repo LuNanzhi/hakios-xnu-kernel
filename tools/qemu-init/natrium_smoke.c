@@ -198,6 +198,30 @@ block_sample(const char *path, uint64_t expected)
 	return 0;
 }
 
+static long
+apfs_sample(void)
+{
+	static const char expected[] = "natrium-ufs-apfs-ok\n";
+	char data[sizeof(expected)];
+	long result = syscall6(SYS_mount, (long)"apfs", (long)"/mnt", 1 /* MNT_RDONLY */,
+	    (long)"/dev/natrium-apfs", 0, 0);
+	if (result) {
+		return result;
+	}
+	long fd = syscall6(SYS_open, (long)"/mnt/probe.txt", 0, 0, 0, 0, 0);
+	if (fd < 0) {
+		result = fd;
+	} else {
+		long got = syscall6(SYS_read, fd, (long)data, sizeof(data), 0, 0, 0);
+		syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+		if (got != sizeof(expected) - 1 || !bytes_same(data, expected, sizeof(expected) - 1)) {
+			result = got < 0 ? got : -EIO;
+		}
+	}
+	long unmounted = syscall6(159 /* unmount */, (long)"/mnt", 0, 0, 0, 0, 0);
+	return result ? result : unmounted;
+}
+
 void
 natrium_smoke(void)
 {
@@ -216,6 +240,7 @@ natrium_smoke(void)
 		passed &= report("XNU UFS LUN 4 GPT", gpt_sample("/dev/natrium-gpt4", 3 * 4096, 0x6ab274ec11da7b29ull));
 		passed &= report("XNU UFS recovery block", block_sample("/dev/natrium-recovery", 0xb77ca628fafd30d0ull));
 		passed &= report("XNU UFS boot block", block_sample("/dev/natrium-boot", 0x55aa2ced2163aae3ull));
+		passed &= report("XNU UFS APFS mount/read/unmount", apfs_sample());
 	}
 	passed &= report("four workers for 8s", load_workers());
 	say(passed ? "natrium smoke: COMPLETE PASS\n" : "natrium smoke: COMPLETE FAIL\n");

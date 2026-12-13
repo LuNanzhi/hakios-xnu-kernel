@@ -9,6 +9,7 @@ enum {
 	NAT_UFS_HCS = 0x30, NAT_UFS_HCE = 0x34, NAT_UFS_BASE = 0x50,
 	NAT_UFS_BASE_HI = 0x54, NAT_UFS_DOOR = 0x58, NAT_UFS_CLEAR = 0x5c, NAT_UFS_RUN = 0x60,
 	NAT_UFS_BLOCK = 4096, NAT_UFS_RESPONSE = 512, NAT_UFS_PRD = 1024,
+	NAT_UFS_APFS_MINOR = 2, NAT_UFS_APFS_BLOCKS = 1024,
 };
 
 static const struct {
@@ -26,6 +27,7 @@ static struct {
 } nat_ufs_partitions[] = {
 	{ 0, 2, "recovery", "natrium-recovery", 0, 0, NAT_UFS_BLOCK },
 	{ 4, 3, "boot", "natrium-boot", 0, 0, NAT_UFS_BLOCK },
+	{ 0, 2, "cache", "natrium-apfs", 0, 0, NAT_UFS_BLOCK },
 };
 
 struct nat_ufs_dma {
@@ -268,6 +270,33 @@ nat_ufs_find_partition(unsigned i)
 	return count != 0;
 }
 
+static bool
+nat_ufs_find_apfs(unsigned i)
+{
+	uint32_t lba = 0;
+	if (!PE_parse_boot_argn("natrium_apfs_lba", &lba, sizeof(lba)) || lba == 0 ||
+	    !nat_ufs_find_partition(i)) {
+		return false;
+	}
+	uint32_t first = nat_ufs_partitions[i].first;
+	uint32_t blocks = nat_ufs_partitions[i].blocks;
+	/* Cache is only used to bound the verified extent, which is the device we expose. */
+	nat_ufs_partitions[i].blocks = 0;
+	if (lba < first || blocks < NAT_UFS_APFS_BLOCKS ||
+	    lba - first > blocks - NAT_UFS_APFS_BLOCKS ||
+	    nat_ufs_transfer(nat_ufs_partitions[i].lun, lba, 1)) {
+		return false;
+	}
+	uint8_t *nx = nat_ufs_dma->data;
+	if (memcmp(nx + 32, "NXSB", 4) != 0 || nat_ufs_gpt32(nx + 36) != NAT_UFS_BLOCK ||
+	    nat_ufs_gpt64(nx + 40) != NAT_UFS_APFS_BLOCKS) {
+		return false;
+	}
+	nat_ufs_partitions[i].first = lba;
+	nat_ufs_partitions[i].blocks = NAT_UFS_APFS_BLOCKS;
+	return true;
+}
+
 static int
 nat_ufs_block_open(dev_t dev, int flags, __unused int type, __unused struct proc *proc)
 {
@@ -405,7 +434,7 @@ nat_ufs_init(void)
 	}
 	for (unsigned i = 0; i < sizeof(nat_ufs_partitions) / sizeof(nat_ufs_partitions[0]); i++) {
 		lck_mtx_lock(&nat_ufs_lock);
-		bool found = nat_ufs_find_partition(i);
+		bool found = i == NAT_UFS_APFS_MINOR ? nat_ufs_find_apfs(i) : nat_ufs_find_partition(i);
 		lck_mtx_unlock(&nat_ufs_lock);
 		if (found && devfs_make_node(makedev(block_major, i), DEVFS_BLOCK, UID_ROOT, GID_OPERATOR,
 		    0400, "%s", nat_ufs_partitions[i].node) != NULL) {
