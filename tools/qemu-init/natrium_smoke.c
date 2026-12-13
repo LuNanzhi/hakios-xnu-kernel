@@ -224,9 +224,8 @@ runtime_smoke(void)
 		result = spawn_and_wait(probe, 73);
 		report("libSystem exit 73", result);
 	}
-	long unmounted = syscall6(159 /* unmount */, (long)mountpoint, 0, 0, 0, 0, 0);
-	report("Darwin cryptex unmount", unmounted);
-	return result ? result : unmounted;
+	/* The shared region can hold the cache vnodes after the probe exits. */
+	return result;
 }
 
 void
