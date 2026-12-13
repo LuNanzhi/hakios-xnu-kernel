@@ -56,6 +56,7 @@ natrium_rmi_probe(void)
 	    !PE_parse_boot_argn("natrium_rmi", &enabled, sizeof(enabled)) || enabled != 1) {
 		return;
 	}
+	/* ml_io_map installs a permanent kernel mapping. */
 	natrium_rmi_tlmm = ml_io_map(board->pins.tlmm, TLMM_SIZE);
 	if (!natrium_rmi_tlmm) {
 		printf("natrium rmi: TLMM mapping failed\n");
@@ -66,13 +67,11 @@ natrium_rmi_probe(void)
 	struct i2c_gpio bus = { .sda = NAT_RMI_SDA, .scl = NAT_RMI_SCL };
 	if (!i2c_gpio_take(&bus)) {
 		printf("natrium rmi: I2C bus not idle\n");
-		ml_io_unmap(natrium_rmi_tlmm, TLMM_SIZE);
 		return;
 	}
 	if (!nat_rmi_select_page(&bus, 0)) {
 		printf("natrium rmi: controller did not acknowledge page 0\n");
 		i2c_gpio_give_back(&bus);
-		ml_io_unmap(natrium_rmi_tlmm, TLMM_SIZE);
 		return;
 	}
 	unsigned f01 = 0, touch = 0;
@@ -106,5 +105,4 @@ natrium_rmi_probe(void)
 		printf("natrium rmi: no complete controller identification\n");
 	}
 	i2c_gpio_give_back(&bus);
-	ml_io_unmap(natrium_rmi_tlmm, TLMM_SIZE);
 }
