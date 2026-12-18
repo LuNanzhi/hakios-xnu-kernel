@@ -143,8 +143,25 @@ natrium_ports_lookup(task_t task, mach_port_array_t *ports, mach_msg_type_number
 	return KERN_SUCCESS;
 }
 
+static mach_msg_return_t
+natrium_mach_msg(mach_msg_header_t *message, mach_msg_option_t options,
+    mach_msg_size_t send_size, mach_msg_size_t receive_size, mach_port_name_t receive_port,
+    mach_msg_timeout_t timeout, mach_port_name_t notify)
+{
+	static unsigned errors;
+	mach_msg_id_t id = send_size && message ? message->msgh_id : 0;
+	mach_msg_return_t result = mach_msg(message, options, send_size, receive_size,
+	    receive_port, timeout, notify);
+	if (result != MACH_MSG_SUCCESS && errors++ < 24) {
+		dprintf(2, "natrium mach_msg: id=%d options=0x%x send=%u receive=%u port=%u result=0x%x\n",
+		    id, options, send_size, receive_size, receive_port, result);
+	}
+	return result;
+}
+
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement; const void *original; } interpose[] = {
 	{ natrium_ports_register, mach_ports_register },
 	{ natrium_ports_lookup, mach_ports_lookup },
+	{ natrium_mach_msg, mach_msg },
 };
