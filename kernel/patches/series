@@ -35,4 +35,4 @@
 0007-vfs.patch                  bsd/vfs/ bsd/miscfs/ bsd/dev/memdev.c bsd/sys/disk_private.h
 
 # Keep iOS 16 task port array RPCs for Apple's shared-cache libxpc.
-0008-ios16-task-ports.patch       osfmk/mach/task.defs osfmk/kern/ipc_tt.c
+0008-ios16-task-ports.patch       osfmk/mach/task.defs osfmk/kern/ipc_tt.c osfmk/ipc/ipc_policy.c
