@@ -32,10 +32,48 @@
  /*
 --- a/osfmk/kern/ipc_tt.c
 +++ b/osfmk/kern/ipc_tt.c
-@@ -2273,6 +2273,60 @@
- 	return KERN_SUCCESS;
- }
+@@ -100,6 +100,7 @@
+ #include <kern/exception_policy.h>
+ #include <kdp/kdp_dyld.h>
  
++#include <mach-o/loader.h>
+ #include <sys/proc_ro.h>
+ 
+ #include <vm/vm_map_xnu.h>
+@@ -126,6 +127,7 @@
+ 
+ /* bootarg to create lightweight corpse for thread identity lockdown */
+ TUNABLE(bool, thid_should_crash, "thid_should_crash", true);
++static TUNABLE(bool, natrium_ios16_reply_port, "natrium_ios16_reply_port", false);
+ 
+ /*
+  * Entitlement to disallow setting the exception port of task/thread unless you
+@@ -1323,8 +1325,16 @@
+ 	mach_port_name_t name;
+ 	kern_return_t kr;
+ 
+-	kr = ipc_port_alloc(current_space(), IPC_OBJECT_LABEL(IOT_PORT),
+-	    IP_INIT_NONE, &name, &port);
++	ipc_object_label_t label = IPC_OBJECT_LABEL(IOT_PORT);
++	struct proc_ro *proc = current_thread_ro()->tro_proc_ro;
++
++	/* The older trap caller expects a port for a bootstrap RPC reply. */
++	if (natrium_ios16_reply_port && proc != NULL &&
++	    proc->p_platform_data.p_platform == PLATFORM_IOS &&
++	    (proc->p_platform_data.p_sdk >> 16) == 16) {
++		label.io_type = IOT_REPLY_PORT;
++	}
++	kr = ipc_port_alloc(current_space(), label, IP_INIT_NONE, &name, &port);
+ 	if (kr == KERN_SUCCESS) {
+ 		ip_mq_unlock(port);
+ 	} else {
+@@ -2270,6 +2280,60 @@
+ 
+ 	itk_unlock(task);
+ 
++	return KERN_SUCCESS;
++}
++
 +/* iOS 16 uses the out-of-line port-array form of these task RPCs. */
 +kern_return_t
 +mach_ports_register(
@@ -87,9 +125,6 @@
 +	ports[2].port = third;
 +	*portsp = ports;
 +	*portsCnt = TASK_PORT_REGISTER_MAX;
-+	return KERN_SUCCESS;
-+}
-+
- static kern_return_t
- task_conversion_eval_internal(
- 	task_t             caller,
+ 	return KERN_SUCCESS;
+ }
+ 
