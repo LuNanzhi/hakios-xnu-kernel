@@ -5,6 +5,9 @@
 #define SYS_mount       167
 #define SYS_mkdir       136
 #define SYS_posix_spawn 244
+#define SYS_select      93
+#define SYS_rename      128
+#define SYS_chown       16
 #define O_CREAT_EXCL    (0x200 | 0x800)
 #define EINTR           4
 #define EIO             5
@@ -230,6 +233,74 @@ runtime_smoke(void)
 }
 
 static long
+write_timezone(int offset)
+{
+	/* A minimal TZif file with one UTC offset and one abbreviation. */
+	unsigned char tz[54] = {
+		[0] = 'T', [1] = 'Z', [2] = 'i', [3] = 'f', [39] = 1, [43] = 4,
+		[50] = 'T', [51] = 'S', [52] = 'T',
+	};
+	tz[46] = (unsigned char)(offset >> 8);
+	tz[47] = (unsigned char)offset;
+	const char *temporary = "/private/var/db/timezone/localtime.new";
+	const char *localtime = "/private/var/db/timezone/localtime";
+	long fd = syscall6(SYS_open, (long)temporary, O_WRONLY | O_CREAT_EXCL, 0644, 0, 0, 0);
+	if (fd < 0) {
+		return fd;
+	}
+	long wrote = syscall6(SYS_write, fd, (long)tz, sizeof(tz), 0, 0, 0);
+	long closed = syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	if (wrote != (long)sizeof(tz) || closed != 0) {
+		return wrote < 0 ? wrote : (closed ? closed : -EIO);
+	}
+	return syscall6(SYS_rename, (long)temporary, (long)localtime, 0, 0, 0, 0);
+}
+
+static long
+native_logd_fixture(void)
+{
+	static const char *const owned[] = {
+		"/private/var/db/diagnostics", "/private/var/db/diagnostics/timesync", "/private/var/db/uuidtext",
+	};
+	long result = syscall6(SYS_mkdir, (long)"/private/var/db/timezone", 0755, 0, 0, 0, 0);
+	if (result) {
+		return result;
+	}
+	for (unsigned i = 0; i < sizeof(owned) / sizeof(owned[0]); i++) {
+		result = syscall6(SYS_mkdir, (long)owned[i], 0755, 0, 0, 0, 0);
+		if (result) {
+			return result;
+		}
+		result = syscall6(SYS_chown, (long)owned[i], 272, 272, 0, 0, 0);
+		if (result) {
+			return result;
+		}
+	}
+	result = write_timezone(0);
+	if (result) {
+		return result;
+	}
+	int is_child = 0;
+	long pid = syscall_fork(&is_child);
+	if (pid < 0 || !is_child) {
+		return pid < 0 ? pid : 0;
+	}
+	static const long delays[] = { 38, 12, 12 };
+	for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
+		struct { long seconds; int micros; } interval = { delays[i], 0 };
+		result = syscall6(SYS_select, 0, 0, 0, 0, (long)&interval, 0);
+		if (!report("native logd stimulus wait", result)) {
+			break;
+		}
+		if (!report("native logd timezone file replaced", write_timezone((i + 1) * 3600))) {
+			break;
+		}
+	}
+	syscall6(SYS_exit, 0, 0, 0, 0, 0, 0);
+	return -EIO;
+}
+
+static long
 bootstrap_var(void)
 {
 	long result = syscall6(SYS_mount, (long)"ramfs", (long)"/private/var", 0,
@@ -258,6 +329,9 @@ natrium_smoke(void)
 		long result = runtime_smoke();
 		if (report("Darwin runtime", result) && marker("/etc/natrium-launchd-test") &&
 		    report("writable var", bootstrap_var())) {
+			if (marker("/etc/natrium-native-logd-test")) {
+				report("native logd fixture", native_logd_fixture());
+			}
 			const char *args[] = { "/sbin/launchd", NULL };
 			const char *env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL };
 			say("natrium bootstrap: handing PID 1 to Apple launchd\n");
