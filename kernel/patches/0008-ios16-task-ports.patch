@@ -32,62 +32,86 @@
  /*
 --- a/osfmk/kern/ipc_tt.c
 +++ b/osfmk/kern/ipc_tt.c
-@@ -2273,6 +2273,58 @@
- 	return KERN_SUCCESS;
- }
+@@ -2180,8 +2180,8 @@
+  *		KERN_INVALID_ARGUMENT	Too many port rights supplied.
+  */
  
+-kern_return_t
+-_kernelrpc_mach_ports_register3(
++static kern_return_t
++task_ports_register3(
+ 	task_t                  task,
+ 	mach_port_t             port1,
+ 	mach_port_t             port2,
+@@ -2247,8 +2247,8 @@
+  *		KERN_RESOURCE_SHORTAGE	Couldn't allocate memory.
+  */
+ 
+-kern_return_t
+-_kernelrpc_mach_ports_lookup3(
++static kern_return_t
++task_ports_lookup3(
+ 	task_t                  task,
+ 	ipc_port_t             *port1,
+ 	ipc_port_t             *port2,
+@@ -2270,6 +2270,60 @@
+ 
+ 	itk_unlock(task);
+ 
++	return KERN_SUCCESS;
++}
 +
 +/* iOS 16 uses the out-of-line port-array form of these task RPCs. */
 +kern_return_t
 +mach_ports_register(
-+    task_t task,
-+    mach_port_array_t memory,
-+    mach_msg_type_number_t portsCnt)
++	task_t task,
++	mach_port_array_t memory,
++	mach_msg_type_number_t portsCnt)
 +{
-+    ipc_port_t ports[TASK_PORT_REGISTER_MAX] = { IP_NULL, IP_NULL, IP_NULL };
-+    kern_return_t kr;
++	ipc_port_t ports[TASK_PORT_REGISTER_MAX] = { IP_NULL, IP_NULL, IP_NULL };
++	kern_return_t kr;
 +
-+    if (task == TASK_NULL || portsCnt > TASK_PORT_REGISTER_MAX ||
-+        (portsCnt && memory == NULL)) {
-+        return KERN_INVALID_ARGUMENT;
-+    }
-+    for (mach_msg_type_number_t i = 0; i < portsCnt; i++) {
-+        ports[i] = memory[i];
-+    }
-+    kr = _kernelrpc_mach_ports_register3(task, ports[0], ports[1], ports[2]);
-+    if (kr == KERN_SUCCESS && portsCnt) {
-+        kfree_data(memory, portsCnt * sizeof(mach_port_t));
-+    }
-+    return kr;
++	if (task == TASK_NULL || portsCnt > TASK_PORT_REGISTER_MAX ||
++		(portsCnt && memory == NULL)) {
++		return KERN_INVALID_ARGUMENT;
++	}
++	for (mach_msg_type_number_t i = 0; i < portsCnt; i++) {
++		ports[i] = memory[i].port;
++	}
++	kr = task_ports_register3(task, ports[0], ports[1], ports[2]);
++	if (kr == KERN_SUCCESS && portsCnt) {
++		mach_port_array_free(memory, portsCnt);
++	}
++	return kr;
 +}
 +
 +kern_return_t
 +mach_ports_lookup(
-+    task_t task,
-+    mach_port_array_t *portsp,
-+    mach_msg_type_number_t *portsCnt)
++	task_t task,
++	mach_port_array_t *portsp,
++	mach_msg_type_number_t *portsCnt)
 +{
-+    const vm_size_t size = TASK_PORT_REGISTER_MAX * sizeof(ipc_port_t);
-+    ipc_port_t *ports;
-+    kern_return_t kr;
++	mach_port_array_t ports;
++	ipc_port_t first, second, third;
++	kern_return_t kr;
 +
-+    if (task == TASK_NULL) {
-+        return KERN_INVALID_ARGUMENT;
-+    }
-+    ports = kalloc_data(size, Z_WAITOK);
-+    if (ports == NULL) {
-+        return KERN_RESOURCE_SHORTAGE;
-+    }
-+    kr = _kernelrpc_mach_ports_lookup3(task, &ports[0], &ports[1], &ports[2]);
-+    if (kr != KERN_SUCCESS) {
-+        kfree_data(ports, size);
-+        return kr;
-+    }
-+    *portsp = (mach_port_array_t)ports;
-+    *portsCnt = TASK_PORT_REGISTER_MAX;
-+    return KERN_SUCCESS;
-+}
-+
- static kern_return_t
- task_conversion_eval_internal(
- 	task_t             caller,
++	if (task == TASK_NULL) {
++		return KERN_INVALID_ARGUMENT;
++	}
++	ports = mach_port_array_alloc(TASK_PORT_REGISTER_MAX, Z_WAITOK);
++	if (ports == NULL) {
++		return KERN_RESOURCE_SHORTAGE;
++	}
++	kr = task_ports_lookup3(task, &first, &second, &third);
++	if (kr != KERN_SUCCESS) {
++		mach_port_array_free(ports, TASK_PORT_REGISTER_MAX);
++		return kr;
++	}
++	ports[0].port = first;
++	ports[1].port = second;
++	ports[2].port = third;
++	*portsp = ports;
++	*portsCnt = TASK_PORT_REGISTER_MAX;
+ 	return KERN_SUCCESS;
+ }
+ 
