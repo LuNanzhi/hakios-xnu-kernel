@@ -95,17 +95,73 @@
  	task_t             caller,
 --- a/osfmk/ipc/ipc_policy.c
 +++ b/osfmk/ipc/ipc_policy.c
-@@ -97,6 +97,7 @@
+@@ -97,6 +97,8 @@
  
  /* At-desk toggle for OOL port array restrictions */
  TUNABLE(bool, ool_port_array_enforced, "ool_port_array_enforced", true);
 +static TUNABLE(bool, natrium_trace_bootstrap_reply, "natrium_trace_bootstrap_reply", false);
++static TUNABLE(bool, natrium_notifyd_event_compat, "natrium_notifyd_event_compat", false);
  
  TUNABLE(bool, cv_notif_port_required_enforced, "cv_notif_port_required_enforced", false);
  
-@@ -924,6 +925,12 @@
+@@ -865,6 +867,45 @@
+ 	return MACH_MSG_SUCCESS;
+ }
+ 
++/* iOS 16.5 libxpc uses an existing guarded event receive port for this
++ * async bootstrap request. Limit this development fixture to the notifyd
++ * build under test and the one request that needs this reply transport.
++ */
++static bool
++natrium_legacy_notifyd_event_reply(
++	mach_msg_header_t *hdr,
++	mach_msg_send_uctx_t *uctx,
++	ipc_port_t reply_port,
++	ipc_port_t dest_port)
++{
++	static const uint8_t notifyd_cdhash[CS_CDHASH_LEN] = {
++		0xd2, 0x93, 0xd8, 0x5f, 0xdc, 0xc8, 0x5b, 0x78, 0x21, 0x4c,
++		0x0e, 0x0b, 0xc0, 0x13, 0x94, 0x5f, 0x1a, 0xe2, 0xca, 0x05,
++	};
++	if (!natrium_notifyd_event_compat || hdr->msgh_id != 0x10000196 ||
++	    MACH_MSGH_BITS_LOCAL(uctx->send_header.msgh_bits) != MACH_MSG_TYPE_MAKE_SEND_ONCE ||
++	    !IP_VALID(reply_port) || !ip_is_bootstrap_port(dest_port)) {
++		return false;
++	}
++
++	struct proc_ro *ro = current_thread_ro()->tro_proc_ro;
++	if (ro == NULL || ro->p_platform_data.p_platform != PLATFORM_IOS ||
++	    ro->p_platform_data.p_sdk != 0x00100500) {
++		return false;
++	}
++	const uint8_t *cdhash = cs_get_cdhash(current_proc());
++	if (cdhash == NULL || memcmp(cdhash, notifyd_cdhash, sizeof(notifyd_cdhash)) != 0) {
++		return false;
++	}
++
++	ipc_space_t space = current_space();
++	ip_mq_lock(reply_port);
++	bool matches = ip_active(reply_port) && ip_type(reply_port) == IOT_PORT &&
++	    ip_in_space(reply_port, space) && reply_port->ip_guarded && reply_port->ip_strict_guard;
++	ip_mq_unlock(reply_port);
++	return matches;
++}
++
+ mach_msg_return_t
+ ipc_validate_kmsg_header_from_user(
+ 	mach_msg_header_t      *hdr,
+@@ -922,8 +963,20 @@
+ 	 * Ensure that the reply field follows our security policies,
+ 	 * including IOT_REPLY_PORT requirements
  	 */
- 	mr = ipc_validate_local_port(reply_port, dest_port, opts);
+-	mr = ipc_validate_local_port(reply_port, dest_port, opts);
++	if (natrium_legacy_notifyd_event_reply(hdr, send_uctx, reply_port, dest_port)) {
++		if (natrium_trace_bootstrap_reply) {
++			printf("natrium bootstrap IPC: accepted notifyd event reply id=%d\n", hdr->msgh_id);
++		}
++	} else {
++		mr = ipc_validate_local_port(reply_port, dest_port, opts);
++	}
  	if (mr != MACH_MSG_SUCCESS) {
 +		if (natrium_trace_bootstrap_reply && mr == MACH_SEND_INVALID_REPLY &&
 +		    IP_VALID(reply_port) && ip_is_bootstrap_port(dest_port)) {
