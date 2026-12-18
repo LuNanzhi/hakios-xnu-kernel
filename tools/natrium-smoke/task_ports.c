@@ -110,10 +110,13 @@ natrium_ports_lookup(task_t task, mach_port_array_t *ports, mach_msg_type_number
 	union ports_reply reply = { 0 };
 	kern_return_t kr = ports_rpc(&request, &reply);
 	if (kr != KERN_SUCCESS) {
+		dprintf(2, "natrium ports: lookup RPC result=%d\n", kr);
 		return kr;
 	}
 	if (!(reply.error.Head.msgh_bits & MACH_MSGH_BITS_COMPLEX)) {
-		return reply.error.Head.msgh_size == sizeof(mig_reply_error_t) ? reply.error.RetCode : MIG_TYPE_ERROR;
+		kr = reply.error.Head.msgh_size == sizeof(mig_reply_error_t) ? reply.error.RetCode : MIG_TYPE_ERROR;
+		dprintf(2, "natrium ports: lookup reply result=%d\n", kr);
+		return kr;
 	}
 	if (reply.ports.head.msgh_size != sizeof(reply.ports) || reply.ports.body.msgh_descriptor_count != 3) {
 		mach_msg_destroy(&reply.ports.head);
