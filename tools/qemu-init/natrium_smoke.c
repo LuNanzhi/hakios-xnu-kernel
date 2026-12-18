@@ -242,9 +242,9 @@ write_timezone(int offset)
 	};
 	tz[46] = (unsigned char)(offset >> 8);
 	tz[47] = (unsigned char)offset;
-	const char *temporary = "/private/var/db/timezone/localtime.new";
 	const char *localtime = "/private/var/db/timezone/localtime";
-	long fd = syscall6(SYS_open, (long)temporary, O_WRONLY | O_CREAT_EXCL, 0644, 0, 0, 0);
+	long fd = syscall6(SYS_open, (long)localtime, O_WRONLY | 0x200 /* O_CREAT */ |
+	    0x400 /* O_TRUNC */, 0644, 0, 0, 0);
 	if (fd < 0) {
 		return fd;
 	}
@@ -253,7 +253,7 @@ write_timezone(int offset)
 	if (wrote != (long)sizeof(tz) || closed != 0) {
 		return wrote < 0 ? wrote : (closed ? closed : -EIO);
 	}
-	return syscall6(SYS_rename, (long)temporary, (long)localtime, 0, 0, 0, 0);
+	return 0;
 }
 
 static long
