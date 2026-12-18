@@ -3,6 +3,7 @@
 #define SYS_wait4       7
 #define SYS_unlink      10
 #define SYS_mount       167
+#define SYS_mkdir       136
 #define SYS_posix_spawn 244
 #define O_CREAT_EXCL    (0x200 | 0x800)
 #define EINTR           4
@@ -228,13 +229,35 @@ runtime_smoke(void)
 	return result;
 }
 
+static long
+bootstrap_var(void)
+{
+	long result = syscall6(SYS_mount, (long)"ramfs", (long)"/private/var", 0,
+	    (long)"ramfs", 0, 0);
+	if (result) {
+		return result;
+	}
+	static const char *const folders[] = {
+		"/private/var/run", "/private/var/log", "/private/var/log/com.apple.xpc.launchd",
+		"/private/var/tmp", "/private/var/db",
+	};
+	for (unsigned i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
+		result = syscall6(SYS_mkdir, (long)folders[i], 0755, 0, 0, 0, 0);
+		if (result) {
+			return result;
+		}
+	}
+	return 0;
+}
+
 void
 natrium_smoke(void)
 {
 	if (marker("/etc/natrium-runtime-smoke")) {
 		say("natrium runtime: BEGIN\n");
 		long result = runtime_smoke();
-		if (report("Darwin runtime", result) && marker("/etc/natrium-launchd-test")) {
+		if (report("Darwin runtime", result) && marker("/etc/natrium-launchd-test") &&
+		    report("writable var", bootstrap_var())) {
 			const char *args[] = { "/sbin/launchd", NULL };
 			const char *env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
 			    "DYLD_INSERT_LIBRARIES=/usr/lib/natrium-task-ports.dylib", NULL };
