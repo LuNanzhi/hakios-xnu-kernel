@@ -341,7 +341,7 @@ native_logd_fixture(void)
 	if (pid < 0 || !is_child) {
 		return pid < 0 ? pid : 0;
 	}
-	static const long delays[] = { 38, 12, 12 };
+	static const long delays[] = { 65, 30, 30 };
 	for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
 		struct { long seconds; int micros; } interval = { delays[i], 0 };
 		result = syscall6(SYS_select, 0, 0, 0, 0, (long)&interval, 0);
