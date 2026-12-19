@@ -368,6 +368,27 @@ notifyd_status(void)
 	return -EINVAL;
 }
 
+static void
+list_processes(void)
+{
+	for (long pid = 1; pid < 64; pid++) {
+		char info[256];
+		long got = syscall6(SYS_proc_info, 2, pid, 3 /* PROC_PIDTBSDINFO */, 0,
+		    (long)info, sizeof(info));
+		if (got <= 64) { continue; }
+		char line[96];
+		size_t at = append(line, 0, sizeof(line), "natrium smoke: process pid=");
+		at = append_number(line, at, sizeof(line), (uint64_t)pid);
+		at = append(line, at, sizeof(line), " name=");
+		for (unsigned k = 0; k < 31 && info[48 + k]; k++) {
+			char one[2] = { info[48 + k], 0 };
+			at = append(line, at, sizeof(line), one);
+		}
+		append(line, at, sizeof(line), "\n");
+		say(line);
+	}
+}
+
 static long
 native_logd_fixture(void)
 {
@@ -404,11 +425,18 @@ native_logd_fixture(void)
 		if (!report("native logd stimulus wait", result)) {
 			break;
 		}
+		if (i == 0) {
+			list_processes();
+		}
 		if (!report("notifyd status snapshot", notifyd_status())) { break; }
 		if (!report("native logd timezone file written", write_timezone((i + 1) * 3600))) {
 			break;
 		}
 		if (!report("notifyd status after write", notifyd_status())) { break; }
+		if (i == 0) {
+			const char *prefs[] = { "/bin/natrium-prefs-probe", NULL };
+			(void)report("cfprefsd preferences round trip", spawn_and_wait(prefs, 0));
+		}
 	}
 	syscall6(SYS_exit, 0, 0, 0, 0, 0, 0);
 	return -EIO;
