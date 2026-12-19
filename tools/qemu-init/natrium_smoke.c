@@ -272,7 +272,8 @@ find_notifyd(void)
 	long count = syscall6(SYS_proc_info, 1, 1, 0, 0, (long)pids, sizeof(pids));
 	if (count < 0) { return count; }
 	for (unsigned i = 0; i < (unsigned)count / sizeof(pids[0]) && i < 256; i++) {
-		char path[1024] = {0};
+		char path[1024];
+		path[0] = 0;
 		if (pids[i] <= 1) { continue; }
 		long got = syscall6(SYS_proc_info, 2, pids[i], 11, 0, (long)path, sizeof(path));
 		if (got > 0 && same_string(path, "/usr/sbin/notifyd")) { return pids[i]; }
@@ -295,7 +296,7 @@ notifyd_status(void)
 	append(path, at, sizeof(path), ".status");
 	long fd = syscall6(SYS_open, (long)path, 0, 0, 0, 0, 0);
 	if (fd < 0) { return fd; }
-	char buf[8192] = {0};
+	char buf[8192];
 	long got = syscall6(SYS_read, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
 	(void)syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
 	if (got <= 0) { return got < 0 ? got : -EIO; }
