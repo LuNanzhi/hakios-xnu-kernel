@@ -6,6 +6,8 @@
 #define SYS_mkdir       136
 #define SYS_posix_spawn 244
 #define SYS_select      93
+#define SYS_kill        37
+#define SYS_proc_info   336
 #define SYS_rename      128
 #define SYS_chown       16
 #define O_CREAT_EXCL    (0x200 | 0x800)
@@ -256,6 +258,63 @@ write_timezone(int offset)
 	return 0;
 }
 
+static int
+same_string(const char *a, const char *b)
+{
+	while (*a && *b && *a == *b) { a++; b++; }
+	return *a == *b;
+}
+
+static long
+find_notifyd(void)
+{
+	int pids[256];
+	long count = syscall6(SYS_proc_info, 1, 1, 0, 0, (long)pids, sizeof(pids));
+	if (count < 0) { return count; }
+	for (unsigned i = 0; i < (unsigned)count / sizeof(pids[0]) && i < 256; i++) {
+		char path[1024] = {0};
+		if (pids[i] <= 1) { continue; }
+		long got = syscall6(SYS_proc_info, 2, pids[i], 11, 0, (long)path, sizeof(path));
+		if (got > 0 && same_string(path, "/usr/sbin/notifyd")) { return pids[i]; }
+	}
+	return -EINVAL;
+}
+
+static long
+notifyd_status(void)
+{
+	long pid = find_notifyd();
+	if (pid < 0) { return pid; }
+	long result = syscall6(SYS_kill, pid, 30 /* Darwin SIGUSR1 */, 0, 0, 0, 0);
+	if (result) { return result; }
+	struct { long seconds; int micros; } interval = {1, 0};
+	(void)syscall6(SYS_select, 0, 0, 0, 0, (long)&interval, 0);
+	char path[80] = "/var/run/notifyd_";
+	size_t at = 17;
+	at = append_number(path, at, sizeof(path), pid);
+	append(path, at, sizeof(path), ".status");
+	long fd = syscall6(SYS_open, (long)path, 0, 0, 0, 0, 0);
+	if (fd < 0) { return fd; }
+	char buf[8192] = {0};
+	long got = syscall6(SYS_read, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+	(void)syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+	if (got <= 0) { return got < 0 ? got : -EIO; }
+	for (long i = 0; i + 25 < got; i++) {
+		if (!bytes_same(buf + i, "com.apple.system.timezone", 25)) { continue; }
+		long end = i;
+		unsigned lines = 0;
+		while (end < got && lines < 5) { if (buf[end++] == '\n') { lines++; } }
+		char entry[512];
+		long len = end - i < (long)sizeof(entry) - 1 ? end - i : (long)sizeof(entry) - 1;
+		for (long j = 0; j < len; j++) { entry[j] = buf[i + j]; }
+		entry[len] = 0;
+		say("natrium smoke: notifyd timezone status: ");
+		say(entry);
+		return 0;
+	}
+	return -EINVAL;
+}
+
 static long
 native_logd_fixture(void)
 {
@@ -292,9 +351,11 @@ native_logd_fixture(void)
 		if (!report("native logd stimulus wait", result)) {
 			break;
 		}
-		if (!report("native logd timezone file replaced", write_timezone((i + 1) * 3600))) {
+		if (!report("notifyd status snapshot", notifyd_status())) { break; }
+		if (!report("native logd timezone file written", write_timezone((i + 1) * 3600))) {
 			break;
 		}
+		if (!report("notifyd status after write", notifyd_status())) { break; }
 	}
 	syscall6(SYS_exit, 0, 0, 0, 0, 0, 0);
 	return -EIO;
