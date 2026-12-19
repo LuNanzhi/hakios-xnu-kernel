@@ -434,8 +434,10 @@ native_logd_fixture(void)
 		}
 		if (!report("notifyd status after write", notifyd_status())) { break; }
 		if (i == 0) {
-			const char *prefs[] = { "/bin/natrium-prefs-probe", NULL };
-			(void)report("cfprefsd preferences round trip", spawn_and_wait(prefs, 0));
+			const char *prefs_write[] = { "/bin/natrium-prefs-probe", "write", NULL };
+			const char *prefs_read[] = { "/bin/natrium-prefs-probe", "read", NULL };
+			(void)report("cfprefsd preferences write", spawn_and_wait(prefs_write, 0));
+			(void)report("cfprefsd preferences read", spawn_and_wait(prefs_read, 0));
 		}
 	}
 	syscall6(SYS_exit, 0, 0, 0, 0, 0, 0);
