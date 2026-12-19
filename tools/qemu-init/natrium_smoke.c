@@ -300,13 +300,69 @@ notifyd_status(void)
 		if (!bytes_same(buf + i, "com.apple.system.timezone", 25)) { continue; }
 		long end = i;
 		unsigned lines = 0;
-		while (end < got && lines < 5) { if (buf[end++] == '\n') { lines++; } }
-		char entry[512];
+		while (end < got && lines < 24) { if (buf[end++] == '\n') { lines++; } }
+		char entry[2048];
 		long len = end - i < (long)sizeof(entry) - 1 ? end - i : (long)sizeof(entry) - 1;
 		for (long j = 0; j < len; j++) { entry[j] = buf[i + j]; }
 		entry[len] = 0;
 		say("natrium smoke: notifyd timezone status: ");
 		say(entry);
+		/* Name the process behind every client of this notification. */
+		long at = i;
+		while (at < end) {
+			long eol = at;
+			while (eol < end && buf[eol] != '\n') { eol++; }
+			if (eol > at && buf[at] >= '0' && buf[at] <= '9') {
+				long comma = at;
+				while (comma < eol && buf[comma] != ',') { comma++; }
+				if (comma < eol) {
+					long q = comma + 1;
+					long pid = 0;
+					unsigned digits = 0;
+					while (q < eol && buf[q] >= '0' && buf[q] <= '9') {
+						pid = pid * 10 + (buf[q] - '0');
+						q++;
+						digits++;
+					}
+					if (digits && pid > 0 && pid < 1024) {
+						char info[256];
+						long info_len = syscall6(SYS_proc_info, 2, pid, 3 /* PROC_PIDTBSDINFO */, 0,
+						    (long)info, sizeof(info));
+						char line[128];
+						size_t pos = append(line, 0, sizeof(line),
+						    "natrium smoke: notifyd timezone client pid=");
+						pos = append_number(line, pos, sizeof(line), (uint64_t)pid);
+						pos = append(line, pos, sizeof(line), " name=");
+						if (info_len > 64) {
+							unsigned k = 0;
+							for (; k < 31 && k + 48 < (unsigned)info_len && info[48 + k]; k++) {
+								if (pos + 1 < sizeof(line)) { line[pos++] = info[48 + k]; }
+							}
+						} else {
+							for (const char *u = "?"; *u; u++) {
+								if (pos + 1 < sizeof(line)) { line[pos++] = *u; }
+							}
+						}
+						pos = append(line, pos, sizeof(line), " token=");
+						long tq = q;
+						while (tq < eol && buf[tq] != ',') { tq++; }
+						unsigned token = 0;
+						if (tq < eol) {
+							long r = tq + 1;
+							while (r < eol && buf[r] >= '0' && buf[r] <= '9') {
+								token = token * 10u + (unsigned)(buf[r] - '0');
+								r++;
+							}
+						}
+						pos = append_number(line, pos, sizeof(line), token);
+						if (pos >= sizeof(line)) { pos = sizeof(line) - 1; }
+						line[pos] = 0;
+						say(line);
+					}
+				}
+			}
+			at = eol + 1;
+		}
 		return 0;
 	}
 	return -EINVAL;
@@ -369,12 +425,17 @@ bootstrap_var(void)
 	static const char *const folders[] = {
 		"/private/var/run", "/private/var/log", "/private/var/log/com.apple.xpc.launchd",
 		"/private/var/tmp", "/private/var/db",
+		"/private/var/mobile", "/private/var/mobile/Library", "/private/var/mobile/Library/Preferences",
+		"/private/var/root", "/private/var/root/Library", "/private/var/root/Library/Preferences",
 	};
 	for (unsigned i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
 		result = syscall6(SYS_mkdir, (long)folders[i], 0755, 0, 0, 0, 0);
 		if (result) {
 			return result;
 		}
+	}
+	for (unsigned i = 5; i < 8; i++) {
+		(void)syscall6(SYS_chown, (long)folders[i], 501, 501, 0, 0, 0);
 	}
 	return 0;
 }
