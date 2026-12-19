@@ -268,15 +268,11 @@ same_string(const char *a, const char *b)
 static long
 find_notifyd(void)
 {
-	int pids[256];
-	long count = syscall6(SYS_proc_info, 1, 1, 0, 0, (long)pids, sizeof(pids));
-	if (count < 0) { return count; }
-	for (unsigned i = 0; i < (unsigned)count / sizeof(pids[0]) && i < 256; i++) {
-		char path[1024];
-		path[0] = 0;
-		if (pids[i] <= 1) { continue; }
-		long got = syscall6(SYS_proc_info, 2, pids[i], 11, 0, (long)path, sizeof(path));
-		if (got > 0 && same_string(path, "/usr/sbin/notifyd")) { return pids[i]; }
+	for (int pid = 2; pid < 128; pid++) {
+		char info[256];
+		long got = syscall6(SYS_proc_info, 2, pid, 3 /* PROC_PIDTBSDINFO */, 0,
+		    (long)info, sizeof(info));
+		if (got > 64 && same_string(info + 48, "notifyd")) { return pid; }
 	}
 	return -EINVAL;
 }
