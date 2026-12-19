@@ -452,6 +452,7 @@ bootstrap_var(void)
 		"/private/var/tmp", "/private/var/db",
 		"/private/var/mobile", "/private/var/mobile/Library", "/private/var/mobile/Library/Preferences",
 		"/private/var/root", "/private/var/root/Library", "/private/var/root/Library/Preferences",
+		"/private/var/db/timed",
 	};
 	for (unsigned i = 0; i < sizeof(folders) / sizeof(folders[0]); i++) {
 		result = syscall6(SYS_mkdir, (long)folders[i], 0755, 0, 0, 0, 0);
@@ -462,6 +463,7 @@ bootstrap_var(void)
 	for (unsigned i = 5; i < 8; i++) {
 		(void)syscall6(SYS_chown, (long)folders[i], 501, 501, 0, 0, 0);
 	}
+	(void)syscall6(SYS_chown, (long)"/private/var/db/timed", 266, 266, 0, 0, 0);
 	return 0;
 }
 
