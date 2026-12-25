@@ -425,7 +425,8 @@ native_logd_fixture(void)
 		if (!report("native logd stimulus wait", result)) {
 			break;
 		}
-		if (i == 0) {
+		if (i == 0 || (i == 2 && marker("/etc/natrium-backboard"))) {
+			say(i == 0 ? "natrium smoke: early process sample\n" : "natrium smoke: late process sample\n");
 			list_processes();
 		}
 		if (!report("notifyd status snapshot", notifyd_status())) { break; }
@@ -465,6 +466,18 @@ bootstrap_var(void)
 	}
 	(void)syscall6(SYS_chown, (long)"/private/var/db/timed", 266, 266, 0, 0, 0);
 	(void)syscall6(SYS_chown, (long)"/private/var/db/analyticsd", 263, 263, 0, 0, 0);
+	if (marker("/etc/natrium-backboard")) {
+		static const char *const mobile[] = {
+			"/private/var/mobile/Library/Caches", "/private/var/mobile/Library/Logs",
+			"/private/var/mobile/Library/BackBoard",
+		};
+		for (unsigned i = 0; i < sizeof(mobile) / sizeof(mobile[0]); i++) {
+			result = syscall6(SYS_mkdir, (long)mobile[i], 0755, 0, 0, 0, 0);
+			if (result) return result;
+			result = syscall6(SYS_chown, (long)mobile[i], 501, 501, 0, 0, 0);
+			if (result) return result;
+		}
+	}
 	return 0;
 }
 
