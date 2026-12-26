@@ -409,6 +409,22 @@ native_logd_fixture(void)
 			return result;
 		}
 	}
+	/* Match init/init.c: these directories were just created on empty ramfs,
+	 * so there are no legacy logs for logd_helper to convert. */
+	static const char *const markers[] = {
+		"/private/var/db/diagnostics/.migrated",
+		"/private/var/db/diagnostics/timesync/.migrated",
+		"/private/var/db/uuidtext/.migrated",
+	};
+	for (unsigned i = 0; i < sizeof(markers) / sizeof(markers[0]); i++) {
+		long fd = syscall6(SYS_open, (long)markers[i], O_WRONLY | O_CREAT_EXCL, 0644, 0, 0, 0);
+		if (fd < 0) return fd;
+		result = syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+		if (result) return result;
+		result = syscall6(SYS_chown, (long)markers[i], 272, 272, 0, 0, 0);
+		if (result) return result;
+	}
+	say("natrium smoke: fresh log directories marked PASS\n");
 	result = write_timezone(0);
 	if (result) {
 		return result;
