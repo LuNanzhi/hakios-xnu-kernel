@@ -1,5 +1,18 @@
 # HakiOS kernel
 
+## Xiaomi Mi 5s Plus (`natrium`) runtime branch
+
+This branch supports the [MSM8996 phone runtime](https://github.com/LuNanzhi/hakios-msm8996/tree/natrium/xnu-ufs-runtime).
+The hardware tests used kernel [c62056c](https://github.com/LuNanzhi/hakios-xnu-kernel/tree/c62056ce1b01540a4eb90c21655788bdc5056475)
+and selected iOS 16.5 user-space components. SpringBoard reached FrontBoard initialization
+and connected to the main display. See the [phone test record](https://github.com/LuNanzhi/hakios-msm8996/blob/natrium/xnu-ufs-runtime/notes/runtime.md)
+for the separate checks of display output, touch and app launches.
+
+The test boots temporarily and uses a file staged on Android userdata. Do not reuse
+device extent maps. The updated `tools/qemu-init/natrium_smoke.c` timezone parser
+matches the exact notification key and stops at the next record. The pinned build
+predates this parser change; it still needs a new build and a hardware test.
+
 Apple's XNU kernel (`xnu-12377.121.6`, the kernel of Darwin 26 and 27) with what it takes to start Darwin on
 Qualcomm phones and in QEMU: our loader, our drivers, and stand-ins for Apple's closed parts.
 

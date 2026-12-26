@@ -297,10 +297,17 @@ notifyd_status(void)
 	(void)syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
 	if (got <= 0) { return got < 0 ? got : -EIO; }
 	for (long i = 0; i + 25 < got; i++) {
-		if (!bytes_same(buf + i, "com.apple.system.timezone", 25)) { continue; }
+		if (i < 5 || !bytes_same(buf + i - 5, "name:", 5) ||
+		    !bytes_same(buf + i, "com.apple.system.timezone", 25) || buf[i + 25] != '\n') { continue; }
 		long end = i;
 		unsigned lines = 0;
-		while (end < got && lines < 24) { if (buf[end++] == '\n') { lines++; } }
+		while (end < got && lines < 24) {
+			if (buf[end++] == '\n') {
+				lines++;
+				if (end < got && buf[end] == '\n') break;
+				if (end + 5 <= got && bytes_same(buf + end, "name:", 5)) break;
+			}
+		}
 		char entry[2048];
 		long len = end - i < (long)sizeof(entry) - 1 ? end - i : (long)sizeof(entry) - 1;
 		for (long j = 0; j < len; j++) { entry[j] = buf[i + j]; }
