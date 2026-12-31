@@ -4,14 +4,19 @@
 
 This branch supports the [MSM8996 phone runtime](https://github.com/LuNanzhi/hakios-msm8996/tree/natrium/xnu-ufs-runtime).
 The hardware tests used kernel [c62056c](https://github.com/LuNanzhi/hakios-xnu-kernel/tree/c62056ce1b01540a4eb90c21655788bdc5056475)
-and selected iOS 16.5 user-space components. In the 2026-12-31 test
-[`5296814397201`](https://github.com/LuNanzhi/hakios-msm8996/actions/runs/52968143972),
-BackBoard loaded the AttentionAwareness filter and reported the SpringBoard display
-state as on. Both framebuffer swaps had zero surface IDs. SpringBoard aborted in
-CoreEmoji and the renderer dropped four image requests. A visible iOS frame,
-touch interaction and built-in app launches remain unverified. See the
+as the base for selected iOS 16.5 user-space components. In test `5296814397203`,
+the presenter timed out on `vcputc_lock` while another CPU scrolled console text.
+For [build 53010026352](https://github.com/LuNanzhi/hakios-msm8996/actions/runs/53010026352),
+the phone workflow applied a [build-time patch](https://github.com/LuNanzhi/hakios-msm8996/blob/72d491fbbdacbb7c1e758edab4f45a76a5f47ca6/tools/natrium-console-handoff.py)
+to stop an in-progress scroll once graphics takes over. This patch lives in the phone
+repository. Verbose boot and the lock timeout remain enabled.
+
+On 2027-01-01, test `5301002635201` recorded seven nonzero layer submissions and
+the panel showed “Press home to open”. The panic did not recur in this run.
+Tapping Home produced no visible response. Unlock and the Home Screen remain
+unverified. Automated service and image probes still reported failures. See the
 [phone test record](https://github.com/LuNanzhi/hakios-msm8996/blob/natrium/xnu-ufs-runtime/notes/runtime.md)
-for the six device tests and the separate software HEVC probe.
+for all ten follow-up tests and the separate software HEVC probe.
 
 The test boots temporarily and uses a file staged on Android userdata. Do not reuse
 device extent maps. The updated `tools/qemu-init/natrium_smoke.c` timezone parser
